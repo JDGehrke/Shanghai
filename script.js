@@ -820,8 +820,17 @@ function connect() {
     const myName = (inputEl ? inputEl.value : "").trim();
     if (!myName) return;
 
-    const roomId = "family"; // or your room code / query param if dynamic
+    const roomId = "family";
+    const setupEl = document.getElementById("setup");
+    const gameEl = document.getElementById("game");
+    const lobbyEl = document.getElementById("lobby-container");
+    const displayNameEl = document.getElementById("display-name");
     const statusEl = document.getElementById("status-msg");
+
+    if (setupEl) setupEl.style.display = "none";
+    if (gameEl) gameEl.style.display = "flex";
+    if (lobbyEl) lobbyEl.style.display = "block";
+    if (displayNameEl) displayNameEl.textContent = myName;
     if (statusEl) {
         statusEl.textContent = "Connecting to table (waking server if idle)...";
     }
@@ -835,15 +844,15 @@ function connect() {
         }
     };
 
-    socket.onclose = () => {
+    socket.onclose = (event) => {
         if (statusEl) {
-            statusEl.textContent = "Disconnected from server. Refresh or rejoin to reconnect.";
+            statusEl.textContent = `Disconnected (code ${event.code}). Refresh or rejoin to reconnect.`;
         }
     };
 
     socket.onerror = () => {
         if (statusEl) {
-            statusEl.textContent = "Connection error — server may still be spinning up.";
+            statusEl.textContent = "Connection error — server may still be spinning up or check WS path.";
         }
     };
 
