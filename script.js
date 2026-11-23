@@ -817,10 +817,12 @@ const RENDER_WS_BASE = "wss://shanghai-dtyp.onrender.com";
 
 function connect() {
     const inputEl = document.getElementById("username");
-    const myName = (inputEl ? inputEl.value : "").trim();
-    if (!myName) return;
+    const enteredName = (inputEl ? inputEl.value : "").trim();
+    if (!enteredName) return;
 
+    myName = enteredName;
     const roomId = "family";
+
     const setupEl = document.getElementById("setup");
     const gameEl = document.getElementById("game");
     const lobbyEl = document.getElementById("lobby-container");
@@ -835,31 +837,53 @@ function connect() {
         statusEl.textContent = "Connecting to table (waking server if idle)...";
     }
 
-    const wsUrl = `${RENDER_WS_BASE}/ws/${encodeURIComponent(roomId)}/${encodeURIComponent(myName)}`;
-    socket = new WebSocket(wsUrl);
+    if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
+        ws.close();
+    }
 
-    socket.onopen = () => {
+    const wsUrl = `${RENDER_WS_BASE}/ws/${encodeURIComponent(roomId)}/${encodeURIComponent(myName)}`;
+    ws = new WebSocket(wsUrl);
+
+    ws.onopen = () => {
         if (statusEl) {
             statusEl.innerHTML = `Connected as <strong style="color:#f1c40f;">${myName}</strong>`;
         }
     };
 
-    socket.onclose = (event) => {
+    ws.onmessage = (event) => {
+        try {
+            const data = JSON.parse(event.data);
+            const nextState = data.state || data;
+            if (nextState && nextState.players) {
+                updateNewCardHighlights(nextState);
+                renderGame(nextState);
+            }
+        } catch (err) {
+            console.error("Failed to parse server message:", err, event.data);
+        }
+    };
+
+    ws.onclose = (event) => {
         if (statusEl) {
             statusEl.textContent = `Disconnected (code ${event.code}). Refresh or rejoin to reconnect.`;
         }
     };
 
-    socket.onerror = () => {
+    ws.onerror = () => {
         if (statusEl) {
             statusEl.textContent = "Connection error — server may still be spinning up or check WS path.";
         }
     };
-
-    // Keep your existing socket.onmessage handler below
 }
 
 function sendAction(actionType, extraData = {}) {
+    if (!ws || ws.readyState !== WebSocket.OPEN) {
+        const statusEl = document.getElementById("status-msg");
+        if (statusEl) {
+            statusEl.textContent = "Not connected yet — wait for connection or rejoin.";
+        }
+        return;
+    }
     const action = {
         actionType: actionType,
         ...extraData
