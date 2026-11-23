@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Family Shanghai Rummy</title>
+    <style>
+        * { box-sizing: border-box; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        body { margin: 0; background: #143d30; color: white; display: flex; flex-direction: column; min-height: 100vh; }
+
+        /* Setup Screen */
+        #setup {
+            margin: auto; background: rgba(0,0,0,0.4); padding: 30px; border-radius: 12px;
+            text-align: center; box-shadow: 0 8px 20px rgba(0,0,0,0.4);
+        }
+        #setup input { padding: 12px; font-size: 16px; border-radius: 6px; border: none; margin-right: 8px; }
+        
+        /* Buttons */
+        button {
+            padding: 10px 18px; font-size: 15px; border-radius: 6px; border: none;
+            background: #f1c40f; color: #143d30; font-weight: bold; cursor: pointer;
+            transition: transform 0.1s, background 0.2s;
+        }
+        button:hover { background: #f39c12; transform: translateY(-1px); }
+        button:disabled { background: #555; color: #999; cursor: not-allowed; transform: none; }
+
+        /* Main Game Board */
+        #game { display: none; flex-direction: column; justify-content: space-between; flex: 1; padding: 15px; max-width: 1100px; width: 100%; margin: 0 auto; }
+
+        /* Top Bar: Opponents & Status */
+        .top-bar { display: flex; justify-content: space-between; align-items: center; background: rgba(0,0,0,0.25); padding: 12px 20px; border-radius: 10px; }
+        .opponents { display: flex; gap: 15px; flex-wrap: wrap; }
+        .player-badge { background: rgba(255,255,255,0.1); padding: 8px 14px; border-radius: 8px; border: 2px solid transparent; font-size: 14px; }
+        .player-badge.active-turn { border-color: #f1c40f; background: rgba(241, 196, 15, 0.15); }
+        .turn-banner { font-size: 18px; font-weight: bold; color: #f1c40f; }
+
+        /* Felt-Integrated Round Title Above Piles */
+        /* Felt-Integrated Round Title Above Piles */
+        #round-title {
+            background: transparent;
+            border: none;
+            box-shadow: none;
+            padding: 6px 16px 4px 16px;
+            margin: 0 auto 6px auto;
+            width: 100%;
+            max-width: 760px;
+            text-align: center;
+            user-select: none;
+        }
+
+        #round-title .round-heading {
+            font-size: 48pt;
+            font-weight: 900;
+            text-transform: uppercase;
+            letter-spacing: 3px;
+            line-height: 1.05;
+            color: #4b6d61;
+            text-shadow: 0 1px 0 rgba(255, 255, 255, 0.08), 0 -1px 1px rgba(0, 0, 0, 0.45);
+        }
+
+        #round-title .round-contract {
+            font-size: 30pt;
+            font-weight: 800;
+            letter-spacing: 1px;
+            line-height: 1.15;
+            color: #4b6d61;
+            text-shadow: 0 1px 0 rgba(255, 255, 255, 0.07), 0 -1px 1px rgba(0, 0, 0, 0.42);
+            margin-top: 4px;
+        }
+
+        /* Center Table Area */
+        .table-area { display: flex; flex-direction: column; align-items: center; gap: 20px; padding: 20px; background: rgba(0,0,0,0.15); border-radius: 12px; min-height: 260px; }
+        .piles { display: flex; gap: 30px; align-items: center; }
+        .pile-slot { text-align: center; }
+        .pile-label { font-size: 12px; text-transform: uppercase; letter-spacing: 1px; color: #aaa; margin-bottom: 6px; }
+        
+        /* Melds Container */
+        .melds-board { width: 100%; display: flex; flex-wrap: wrap; gap: 15px; justify-content: center; padding-top: 10px; border-top: 1px solid rgba(255,255,255,0.1); }
+        .meld-group { background: rgba(0,0,0,0.3); padding: 8px 12px; border-radius: 8px; font-size: 13px; }
+
+        /* Playing Cards */
+        .card {
+            position: relative;
+            width: 72px; height: 104px; background: white; color: #222; border-radius: 8px;
+            display: inline-flex; flex-direction: column; justify-content: center; align-items: center;
+            font-weight: bold; font-size: 24px; line-height: 1.2; box-shadow: 0 4px 8px rgba(0,0,0,0.4);
+            cursor: pointer; user-select: none; transition: transform 0.15s, box-shadow 0.15s;
+        }
+        .card.red { color: #d63031; }
+        .card.wild { background: #fff9db; border: 2px solid #f1c40f; }
+        .card.deck-back { background: repeating-linear-gradient(45deg, #2980b9, #2980b9 10px, #3498db 10px, #3498db 20px); color: white; font-size: 16px; border: 3px solid white; }
+        .card:hover { transform: translateY(-8px); }
+        .card.selected { border: 3px solid #3498db !important; transform: translateY(-8px); box-shadow: 0 5px 15px rgba(52, 152, 219, 0.4); }
+        .card.new-draw { border: 2px solid #2ecc71 !important; box-shadow: 0 0 12px rgba(46, 204, 113, 0.6); }
+        .card.new-draw.selected { border: 3px solid #3498db !important; box-shadow: 0 5px 15px rgba(52, 152, 219, 0.55) !important; transform: translateY(-8px) !important; }
+        .card .new-badge {
+            position: absolute;
+            bottom: 4px;
+            left: 0;
+            right: 0;
+            text-align: center;
+            font-size: 10px !important;
+            font-weight: 700 !important;
+            line-height: 1 !important;
+            letter-spacing: 0.3px;
+            color: #1e8449 !important;
+            pointer-events: none;
+        }
+
+        /* Bottom Player Hand & Controls */
+        .player-zone { background: rgba(0,0,0,0.3); padding: 15px; border-radius: 12px; text-align: center; }
+        .controls { margin-bottom: 15px; display: flex; justify-content: center; gap: 10px; flex-wrap: wrap; }
+        .hand-container { display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; min-height: 115px; align-items: flex-end; }
+        
+        .buy-flag {
+            display: inline-block;
+            margin-top: 4px;
+            padding: 2px 8px;
+            border-radius: 999px;
+            font-size: 11px;
+            font-weight: bold;
+            background: rgba(241, 196, 15, 0.22);
+            color: #f1c40f;
+            border: 1px solid #f1c40f;
+        }
+        button.buy-btn-disabled {
+            background: #555 !important;
+            color: #999 !important;
+            cursor: not-allowed !important;
+            opacity: 0.65;
+            transform: none !important;
+        }
+
+        /* Compact Status Bar */
+        #status-msg { font-size: 13px; color: #bbb; margin-top: 10px; }
+    </style>
+</head>
+<body>
+
+    <!-- Login / Setup -->
+    <div id="setup">
+        <h1 style="margin-top:0; color:#f1c40f;">Shanghai Rummy</h1>
+        <p style="color:#ccc;">Enter your name to join the family table</p>
+        <input type="text" id="username" placeholder="Your Name">
+        <button onclick="connect()">Join Game</button>
+    </div>
+
+<!-- Main Game Board / Lobby -->
+    <div id="game">
+        <!-- Lobby / Waiting Screen Box -->
+        <div id="lobby-container" style="display:none; text-align:center; margin: auto; background: rgba(0,0,0,0.4); padding: 30px; border-radius: 12px; max-width: 500px; width: 100%; box-shadow: 0 8px 20px rgba(0,0,0,0.4);">
+            <h2 style="color:#f1c40f; margin-top:0;">Game Lobby</h2>
+            <p id="lobby-subtitle" style="color:#ccc;">Click Ready when you are set to play</p>
+            
+            <div id="lobby-player-list" style="display: flex; flex-direction: column; gap: 8px; margin: 20px 0;"></div>
+            
+            <!-- Spinning Wheel Display Area -->
+            <div id="wheel-container" style="display:none; margin: 20px 0; background: rgba(0,0,0,0.5); padding: 20px; border-radius: 8px; border: 2px solid #f1c40f;">
+                <div style="font-size: 13px; text-transform: uppercase; letter-spacing: 1px; color: #aaa; margin-bottom: 8px;">Selecting First Player...</div>
+                <div id="spinning-name" style="font-size: 28px; font-weight: bold; color: #f1c40f; min-height: 40px; display: flex; align-items: center; justify-content: center;">-</div>
+            </div>
+
+            <!-- Countdown Display Area -->
+            <div id="countdown-display" style="font-size: 22px; font-weight: bold; color: #2ecc71; margin-bottom: 15px; display:none;"></div>
+
+            <button id="ready-btn" onclick="sendAction('TOGGLE_READY')" style="width: 100%; padding: 14px; font-size: 16px; background: #e74c3c; color: white;">I'm Ready</button>
+        </div>
+
+        <!-- Active Game Content (Visible only when PLAYING) -->
+        <div id="active-game-board" style="display:none; display:flex; flex-direction:column; justify-content:space-between; flex:1; width:100%;">
+            <!-- Top Bar: Opponents & Turn Info -->
+            <div class="top-bar">
+                <div class="opponents" id="opponents-list"></div>
+                <div>
+                    <div class="turn-banner" id="turn-banner"></div>
+                </div>
+            </div>
+
+            <!-- Felt-Integrated Round Title Above Center Area -->
+            <div id="round-title"></div>
+
+            <!-- Center: Deck, Discard Pile & Table Melds / Inline Builder -->
+            <div class="table-area">
+                <div class="piles">
+                    <div class="pile-slot">
+                        <div class="pile-label">Draw Deck (<span id="deck-count">0</span>)</div>
+                        <div class="card deck-back" onclick="sendAction('DRAW_FROM_DECK')">DECK</div>
+                    </div>
+                    <div class="pile-slot">
+                        <div class="pile-label">Discard Pile</div>
+                        <div id="discard-pile">
+                            <div class="card" style="opacity:0.3; cursor:default; font-size:14px;">Empty</div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- INLINE LAYDOWN BUILDER CONTAINER -->
+                <div id="inline-laydown-container" style="display:none; width:100%; background:rgba(0,0,0,0.3); border:2px solid #f1c40f; border-radius:10px; padding:15px; text-align:center;">
+                    <div style="font-weight:bold; color:#f1c40f; margin-bottom:10px;">Select cards in your hand, then click a Meld group below to assign them</div>
+                    
+                    <!-- Side-by-side container for meld groups -->
+                    <div id="inline-slots-container" style="display:flex; flex-wrap:wrap; gap:15px; justify-content:center; align-items:flex-start; margin-bottom:15px;"></div>
+                    
+                    <div style="display:flex; justify-content:center; gap:10px;">
+                        <button onclick="cancelInlineLaydown()" style="background:#7f8c8d; padding:8px 16px;">Cancel</button>
+                        <button onclick="submitInlineLaydown()" style="background:#2ecc71; padding:8px 16px;">Submit Contract</button>
+                    </div>
+                </div>
+
+                <!-- Normal Melds Board -->
+                <div class="melds-board" id="melds-board">
+                    <span style="color:#888; font-size:13px;">Laid-down sets and runs will appear here</span>
+                </div>
+            </div>
+
+            <!-- Bottom: Your Hand & Action Buttons -->
+            <div class="player-zone">
+                <!-- Dynamic Controls Box -->
+                <div id="player-controls-container" style="margin-bottom: 10px; min-height: 45px; display: flex; align-items: center; justify-content: center;">
+                    <!-- Filled dynamically by script.js based on turn and draw phase -->
+                </div>
+                <div class="hand-container" id="my-hand"></div>
+                <div id="status-msg">Connected as <strong id="display-name" style="color:#f1c40f;"></strong></div>
+            </div>
+        </div>
+
+        <!-- Round End / Game Over Scoreboard Screen -->
+        <div id="round-end-container" style="display:none; text-align:center; margin:auto; background:rgba(0,0,0,0.85); padding:30px; border-radius:12px; max-width:640px; width:100%; box-shadow:0 8px 24px rgba(0,0,0,0.5); border:2px solid #f1c40f;">
+            <h2 id="round-end-title" style="color:#f1c40f; margin-top:0;">Round Complete!</h2>
+            <p id="round-end-subtitle" style="color:#ddd; margin-bottom:20px;"></p>
+
+            <div id="round-scoreboard-list" style="position:relative; display:flex; flex-direction:column; gap:10px; margin-bottom:18px;"></div>
+
+            <!-- Between-Round Ready Status Pills -->
+            <div id="round-ready-status-list" style="display:flex; flex-wrap:wrap; justify-content:center; gap:8px; margin-bottom:20px;"></div>
+
+            <!-- Dynamic Action Buttons Container -->
+            <div id="round-end-buttons" style="display:flex; gap:10px;"></div>
+        </div>
+
+        <!-- Detailed Scores Cross-Table Modal -->
+        <div id="detailed-scores-modal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.8); z-index:1000; justify-content:center; align-items:center;">
+            <div style="background:#1e272e; padding:24px; border-radius:12px; border:2px solid #f1c40f; max-width:700px; width:90%; box-shadow:0 8px 32px rgba(0,0,0,0.7);">
+                <h3 style="color:#f1c40f; margin-top:0; text-align:center;">📊 Detailed Score Crosstable</h3>
+                <div id="crosstable-container" style="overflow-x:auto; margin:20px 0;"></div>
+                <button onclick="closeDetailedScores()" style="width:100%; padding:12px; background:#7f8c8d; color:#fff; font-weight:bold; border-radius:6px; cursor:pointer;">Close Crosstable</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Wild Placement Splitter Modal -->
+        <div id="wild-placement-modal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.82); z-index:1100; justify-content:center; align-items:center;">
+            <div style="background:#1e272e; padding:24px; border-radius:12px; border:2px solid #f1c40f; max-width:440px; width:90%; text-align:center; box-shadow:0 8px 32px rgba(0,0,0,0.75);">
+                <h3 style="color:#f1c40f; margin-top:0; margin-bottom:8px;">Place Extra Wilds</h3>
+                <p id="wild-placement-msg" style="color:#ddd; margin-bottom:16px; font-size:14px;"></p>
+
+                <!-- Live Allocation Readout -->
+                <div style="display:flex; justify-content:space-around; align-items:center; background:rgba(255,255,255,0.06); padding:12px; border-radius:8px; margin-bottom:16px; border:1px solid rgba(255,255,255,0.12);">
+                    <div>
+                        <div style="font-size:12px; color:#2ecc71; font-weight:bold; text-transform:uppercase;">High End (Top)</div>
+                        <div id="wild-high-count" style="font-size:24px; font-weight:bold; color:#fff;">0</div>
+                    </div>
+                    <div style="border-left:1px solid rgba(255,255,255,0.15); height:36px;"></div>
+                    <div>
+                        <div style="font-size:12px; color:#bdc3c7; font-weight:bold; text-transform:uppercase;">Remaining</div>
+                        <div id="wild-remaining-count" style="font-size:24px; font-weight:bold; color:#f1c40f;">0</div>
+                    </div>
+                    <div style="border-left:1px solid rgba(255,255,255,0.15); height:36px;"></div>
+                    <div>
+                        <div style="font-size:12px; color:#3498db; font-weight:bold; text-transform:uppercase;">Low End (Bottom)</div>
+                        <div id="wild-low-count" style="font-size:24px; font-weight:bold; color:#fff;">0</div>
+                    </div>
+                </div>
+
+                <!-- Increment Buttons -->
+                <div style="display:flex; gap:10px; justify-content:center; margin-bottom:12px;">
+                    <button id="wild-high-btn" style="flex:1; padding:12px; background:#2ecc71; color:#143d30; font-weight:bold; border-radius:6px; cursor:pointer; border:none;">
+                        +1 High (Top)
+                    </button>
+                    <button id="wild-low-btn" style="flex:1; padding:12px; background:#3498db; color:#fff; font-weight:bold; border-radius:6px; cursor:pointer; border:none;">
+                        +1 Low (Bottom)
+                    </button>
+                </div>
+
+                <!-- Submit / Reset / Cancel -->
+                <div style="display:flex; gap:8px; justify-content:center;">
+                    <button id="wild-reset-btn" style="padding:10px 14px; background:#34495e; color:#ecf0f1; font-weight:bold; border-radius:6px; cursor:pointer; border:none;">
+                        Reset
+                    </button>
+                    <button id="wild-submit-btn" style="flex:1; padding:10px; background:#f1c40f; color:#1e272e; font-weight:bold; border-radius:6px; cursor:pointer; border:none;">
+                        Confirm Placement
+                    </button>
+                    <button id="wild-cancel-btn" style="padding:10px 14px; background:#7f8c8d; color:#fff; font-weight:bold; border-radius:6px; cursor:pointer; border:none;">
+                        Cancel
+                    </button>
+                </div>
+            </div>
+        </div>
+
+    <script src="script.js?v=3.0"></script>
+</body>
+</html>

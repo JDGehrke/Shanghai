@@ -1,0 +1,866 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Family Shanghai Rummy</title>
+    <style>
+        * { box-sizing: border-box; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        body {
+            margin: 0;
+            background: radial-gradient(circle at 50% 42%, #194b3b 0%, #143d30 68%, #0f2f25 100%);
+            color: white;
+            display: flex;
+            flex-direction: column;
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+
+        /* Setup Screen */
+        #setup {
+            margin: auto; background: rgba(0,0,0,0.4); padding: 30px; border-radius: 12px;
+            text-align: center; box-shadow: 0 8px 20px rgba(0,0,0,0.4);
+        }
+        #setup input { padding: 12px; font-size: 16px; border-radius: 6px; border: none; margin-right: 8px; }
+        
+        /* Buttons */
+        button {
+            padding: 10px 18px; font-size: 15px; border-radius: 6px; border: none;
+            background: #f1c40f; color: #143d30; font-weight: bold; cursor: pointer;
+            transition: transform 0.1s, background 0.2s;
+        }
+        button:hover { background: #f39c12; transform: translateY(-1px); }
+        button:disabled { background: #555; color: #999; cursor: not-allowed; transform: none; }
+
+        /* Main Game Board */
+        #game {
+            display: none;
+            flex-direction: column;
+            justify-content: space-between;
+            flex: 1;
+            padding: 12px 20px 14px 20px;
+            width: 100%;
+            min-height: 100vh;
+            margin: 0 auto;
+        }
+
+        /* Open Felt Table Arena */
+        .table-arena {
+            position: relative;
+            flex: 1;
+            width: 100%;
+            max-width: 1480px;
+            margin: 0 auto;
+            display: grid;
+            grid-template-columns: minmax(230px, 1fr) minmax(380px, 1.4fr) minmax(230px, 1fr);
+            grid-template-rows: auto 1fr auto;
+            grid-template-areas:
+                "top-left    top-center    top-right"
+                "mid-left    center-core   mid-right"
+                "bot-left    center-bottom bot-right";
+            gap: 12px 18px;
+            align-items: center;
+            padding: 6px 4px;
+        }
+
+        .seat-slot {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            z-index: 2;
+        }
+        .seat-top-left   { grid-area: top-left; justify-self: start; align-self: start; }
+        .seat-top-center { grid-area: top-center; justify-self: center; align-self: start; display: flex; flex-direction: row; flex-wrap: wrap; justify-content: center; gap: 16px; }
+        .seat-top-right  { grid-area: top-right; justify-self: end; align-self: start; }
+        .seat-mid-left   { grid-area: mid-left; justify-self: start; align-self: center; }
+        .seat-mid-right  { grid-area: mid-right; justify-self: end; align-self: center; }
+        .seat-bot-left   { grid-area: bot-left; justify-self: start; align-self: end; }
+        .seat-bot-right  { grid-area: bot-right; justify-self: end; align-self: end; }
+
+        /* Opponent Seat Pod: Pill Badge + Attached Melds Directly on Felt */
+        .opponent-pod {
+            display: flex;
+            flex-direction: column;
+            align-items: flex-start;
+            gap: 8px;
+            max-width: 320px;
+            transition: transform 0.2s ease;
+        }
+        .seat-top-right .opponent-pod,
+        .seat-mid-right .opponent-pod,
+        .seat-bot-right .opponent-pod {
+            align-items: flex-end;
+        }
+        .seat-top-center .opponent-pod {
+            align-items: center;
+        }
+
+        .player-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 10px;
+            background: rgba(10, 32, 25, 0.74);
+            border: 1.5px solid rgba(255, 255, 255, 0.16);
+            padding: 7px 14px;
+            border-radius: 14px;
+            font-size: 13px;
+            color: #e8f3ef;
+            box-shadow: 0 3px 10px rgba(0, 0, 0, 0.25);
+            white-space: nowrap;
+        }
+
+        .player-pill-text {
+            display: flex;
+            flex-direction: column;
+            align-items: flex-start;
+            line-height: 1.25;
+            gap: 2px;
+        }
+
+        .player-pill-name-row {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 14px;
+            font-weight: 800;
+            color: #ffffff;
+        }
+
+        .player-pill-meta {
+            font-size: 11px;
+            font-weight: 600;
+            color: #a3c7bc;
+        }
+
+        .player-pill .seat-initial {
+            width: 24px;
+            height: 24px;
+            border-radius: 50%;
+            background: rgba(255, 255, 255, 0.12);
+            border: 1px solid rgba(255, 255, 255, 0.25);
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 800;
+            font-size: 12px;
+            color: #fff;
+        }
+
+        .opponent-pod.active-turn .player-pill {
+            border-color: #2ecc71;
+            background: rgba(20, 68, 52, 0.92);
+            box-shadow: 0 0 16px rgba(46, 204, 113, 0.38);
+        }
+        .opponent-pod.active-turn .player-pill .seat-initial {
+            background: #2ecc71;
+            color: #0e2e24;
+            border-color: #2ecc71;
+        }
+
+        .opponent-melds-list {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            justify-content: flex-start;
+        }
+        .seat-top-right .opponent-melds-list,
+        .seat-mid-right .opponent-melds-list,
+        .seat-bot-right .opponent-melds-list {
+            justify-content: flex-end;
+        }
+        .seat-top-center .opponent-melds-list {
+            justify-content: center;
+        }
+
+        /* Center Focal Core: Felt Round Title + Unboxed Draw/Discard Piles + Turn Pill */
+        .center-core {
+            grid-area: center-core;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 14px;
+            text-align: center;
+            padding: 6px 10px;
+        }
+
+        #round-title {
+            background: transparent;
+            border: none;
+            box-shadow: none;
+            padding: 0;
+            margin: 0 auto;
+            width: 100%;
+            text-align: center;
+            user-select: none;
+        }
+
+        #round-title .round-heading {
+            font-size: 48pt;
+            font-weight: 900;
+            text-transform: uppercase;
+            letter-spacing: 3px;
+            line-height: 1.02;
+            color: #2f7d63;
+            text-shadow: 0 1px 0 rgba(255, 255, 255, 0.08), 0 -1px 1px rgba(0, 0, 0, 0.45);
+        }
+
+        #round-title .round-contract {
+            font-size: 30pt;
+            font-weight: 800;
+            letter-spacing: 0.8px;
+            line-height: 1.12;
+            color: #2a735b;
+            text-shadow: 0 1px 0 rgba(255, 255, 255, 0.07), 0 -1px 1px rgba(0, 0, 0, 0.42);
+            margin-top: 2px;
+        }
+
+        /* No Box or Shadow Container Behind Piles */
+        .piles-row {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 24px;
+            position: relative;
+        }
+
+        .piles {
+            display: flex;
+            gap: 22px;
+            align-items: center;
+            justify-content: center;
+        }
+        .pile-slot { text-align: center; }
+        .pile-label {
+            display: none;
+        }
+
+        .turn-banner {
+            font-size: 13px;
+            font-weight: 900;
+            color: #143d30;
+            background: #2ecc71;
+            letter-spacing: 0.7px;
+            text-transform: uppercase;
+            padding: 6px 14px;
+            border-radius: 999px;
+            white-space: nowrap;
+            box-shadow: 0 3px 10px rgba(0, 0, 0, 0.25);
+        }
+        .turn-banner.waiting-turn {
+            background: rgba(10, 32, 25, 0.78);
+            color: #f1c40f;
+            border: 1px solid rgba(241, 196, 15, 0.45);
+        }
+
+        /* Center Bottom Area for Inline Laydown Builder or Table-Play Prompt */
+        .center-bottom {
+            grid-area: center-bottom;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            width: 100%;
+        }
+
+        .melds-board {
+            width: 100%;
+            display: none;
+            flex-wrap: wrap;
+            gap: 14px;
+            justify-content: center;
+        }
+
+        .meld-group {
+            background: transparent;
+            border: none;
+            box-shadow: none;
+            padding: 2px 4px;
+            border-radius: 0;
+            font-size: 11px;
+            display: inline-flex;
+            flex-direction: column;
+            align-items: center;
+            transition: transform 0.15s ease;
+        }
+
+        .meld-label {
+            display: none;
+        }
+
+        .meld-cards-fan {
+            display: flex;
+            align-items: center;
+        }
+
+        .meld-cards-fan .playing-card + .playing-card {
+            margin-left: -26px;
+        }
+
+        /* Bottom Player Area: Your Melds + Action Buttons + Hand Directly on Felt */
+        .player-zone {
+            width: 100%;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 6px 12px 2px 12px;
+            text-align: center;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .my-action-row {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: center;
+            gap: 14px;
+            width: 100%;
+        }
+
+        .my-melds-strip {
+            display: none;
+            flex-wrap: wrap;
+            gap: 18px;
+            align-items: flex-end;
+            justify-content: center;
+            background: transparent;
+            border: none;
+            box-shadow: none;
+            padding: 2px 6px;
+        }
+
+        .hand-container {
+            display: flex;
+            justify-content: center;
+            gap: 12px;
+            flex-wrap: wrap;
+            min-height: 124px;
+            align-items: flex-end;
+            padding: 4px 6px;
+        }
+
+        .hand-group-cluster {
+            display: inline-flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 4px;
+            padding: 4px 6px 4px 6px;
+            border-radius: 10px;
+            background: rgba(255, 255, 255, 0.035);
+            border: 1px dashed rgba(255, 255, 255, 0.12);
+            transition: background 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+        }
+
+        .hand-group-drag-handle {
+            width: auto;
+            min-width: 0;
+            height: auto;
+            padding: 1px 6px;
+            border-radius: 0;
+            background: transparent;
+            border: none;
+            color: rgba(232, 243, 239, 0.32);
+            font-size: 9px;
+            font-weight: 700;
+            letter-spacing: 2px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            cursor: grab;
+            user-select: none;
+            line-height: 1;
+            transition: color 0.15s ease, opacity 0.15s ease;
+        }
+
+        .hand-group-drag-handle:hover {
+            background: transparent;
+            border: none;
+            color: rgba(241, 196, 15, 0.85);
+        }
+
+        .hand-group-drag-handle:active {
+            cursor: grabbing;
+        }
+
+        .hand-group-cards-row {
+            display: inline-flex;
+            align-items: flex-end;
+            gap: 0;
+            padding-right: 4px;
+        }
+        .hand-group-cards-row .playing-card + .playing-card {
+            margin-left: -36px;
+        }
+        .hand-group-cards-row .playing-card {
+            z-index: 1;
+        }
+        .hand-group-cards-row .playing-card:hover {
+            z-index: 6;
+        }
+        .hand-group-cards-row .playing-card.selected {
+            z-index: 8;
+        }
+
+        .hand-group-cluster.dragging-group {
+            opacity: 0.45;
+            border-style: solid;
+            border-color: #f1c40f;
+        }
+
+        .hand-group-cluster.drag-over {
+            background: rgba(241, 196, 15, 0.14);
+            border-color: #f1c40f;
+            transform: translateY(-2px);
+        }
+
+        .hand-new-group-zone {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 58px;
+            height: 118px;
+            border-radius: 8px;
+            border: 2px dashed rgba(255, 255, 255, 0.24);
+            background: rgba(10, 32, 25, 0.35);
+            color: rgba(232, 243, 239, 0.72);
+            font-size: 11px;
+            font-weight: 800;
+            text-align: center;
+            line-height: 1.25;
+            padding: 6px;
+            user-select: none;
+            transition: all 0.15s ease;
+        }
+
+        .hand-new-group-zone.drag-over {
+            border-color: #2ecc71;
+            background: rgba(46, 204, 113, 0.16);
+            color: #2ecc71;
+            transform: translateY(-4px);
+        }
+
+        /* Unified Classic Refined — Symmetrical High-Legibility Playing Cards */
+        .card,
+        .playing-card {
+            position: relative;
+            width: 82px;
+            height: 118px;
+            background: linear-gradient(170deg, #fffdf8 0%, #f6f1e4 100%);
+            color: #18201d;
+            border-radius: 9px;
+            border: 1.5px solid #d4cbb5;
+            box-shadow: -2px 4px 10px rgba(0, 0, 0, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.92);
+            display: inline-flex;
+            flex-direction: column;
+            justify-content: space-between;
+            padding: 6px 7px;
+            font-weight: 800;
+            line-height: 1;
+            cursor: pointer;
+            user-select: none;
+            transition: transform 0.15s ease, box-shadow 0.15s ease;
+            overflow: hidden;
+        }
+
+        /* Subtle classic inner card frame */
+        .playing-card::before {
+            content: "";
+            position: absolute;
+            inset: 3px;
+            border-radius: 6px;
+            border: 1px solid rgba(180, 166, 138, 0.34);
+            pointer-events: none;
+        }
+
+        /* Subtle center divider line so hand cards feel balanced without clutter */
+        .playing-card::after {
+            content: "";
+            position: absolute;
+            top: 50%;
+            left: 16px;
+            right: 16px;
+            height: 1px;
+            background: linear-gradient(90deg, transparent, rgba(168, 152, 122, 0.34), transparent);
+            pointer-events: none;
+        }
+
+        .playing-card.meld-size::after {
+            display: none;
+        }
+
+        .card.red,
+        .playing-card.red {
+            color: #c62828;
+        }
+
+        .card.wild,
+        .playing-card.wild {
+            background: linear-gradient(170deg, #fffdf2 0%, #fae79c 100%);
+            border: 2px solid #e1b12c;
+        }
+        .playing-card.wild::before {
+            border-color: rgba(212, 160, 23, 0.45);
+        }
+
+        /* Symmetrical Top-Left & Bottom-Right Corners */
+        .card-corner-tl,
+        .card-corner-br {
+            position: relative;
+            z-index: 1;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            width: 24px;
+            pointer-events: none;
+        }
+
+        .card-corner-br {
+            align-self: flex-end;
+            transform: rotate(180deg);
+        }
+
+        .card-rank {
+            font-family: 'Trebuchet MS', 'Segoe UI', Arial, sans-serif;
+            font-size: 21px;
+            font-weight: 900;
+            line-height: 0.96;
+            letter-spacing: -0.5px;
+        }
+
+        .card-suit-sm {
+            font-size: 18px;
+            line-height: 1;
+            margin-top: 2px;
+        }
+
+        /* Center emblem removed for cleaner card layout */
+        .card-pip-center {
+            display: none;
+        }
+
+        /* Compact overlapped size for melds on the table */
+        .playing-card.meld-size {
+            width: 56px;
+            height: 80px;
+            padding: 5px 4px;
+            border-radius: 7px;
+            justify-content: space-between;
+            cursor: default;
+        }
+        .playing-card.meld-size .card-corner-tl,
+        .playing-card.meld-size .card-corner-br {
+            width: 24px;
+        }
+        .meld-cards-fan .playing-card.meld-size:not(:last-child) .card-corner-br {
+            display: none;
+        }
+        .meld-cards-fan .playing-card.meld-size:not(:last-child) {
+            justify-content: flex-start;
+        }
+        .playing-card.meld-size .card-rank {
+            font-size: 18px;
+            letter-spacing: -0.6px;
+        }
+        .playing-card.meld-size .card-suit-sm {
+            font-size: 15px;
+            margin-top: 2px;
+        }
+
+        .playing-card.joker-card {
+            justify-content: flex-start;
+        }
+        .playing-card.joker-card .card-corner-tl {
+            position: absolute;
+            top: 6px;
+            left: 7px;
+            width: auto;
+            align-items: flex-start;
+        }
+        .playing-card.joker-card .card-corner-br {
+            position: absolute;
+            bottom: 6px;
+            right: 7px;
+            transform: none;
+            align-self: auto;
+            align-items: flex-end;
+        }
+        .playing-card.joker-card.new-draw .card-corner-br {
+            bottom: 16px;
+        }
+        .playing-card.meld-size.joker-card .card-corner-tl {
+            top: 5px;
+            left: 5px;
+        }
+        .playing-card.meld-size.joker-card .card-corner-br {
+            bottom: 5px;
+            right: 5px;
+        }
+        .playing-card.joker-card .card-rank {
+            writing-mode: vertical-rl;
+            text-orientation: upright;
+            font-size: 13px;
+            font-weight: 900;
+            letter-spacing: 0;
+            line-height: 0.9;
+        }
+        .playing-card.meld-size.joker-card .card-rank {
+            font-size: 10.5px;
+            letter-spacing: 0;
+            line-height: 0.85;
+        }
+
+        .card.deck-back {
+            background: repeating-linear-gradient(45deg, #2980b9, #2980b9 10px, #3498db 10px, #3498db 20px);
+            color: white;
+            font-size: 15px;
+            border: 3px solid #fffdf8;
+            justify-content: center;
+            align-items: center;
+        }
+        .card.empty-slot {
+            justify-content: center;
+            align-items: center;
+            opacity: 0.35;
+            cursor: default;
+            font-size: 13px;
+        }
+
+        .hand-group-cards-row .playing-card:hover { transform: translateY(-8px); }
+        .playing-card.selected {
+            border: 3px solid #3498db !important;
+            transform: translateY(-10px);
+            box-shadow: 0 6px 16px rgba(52, 152, 219, 0.5);
+        }
+        .playing-card.new-draw {
+            border: 2px solid #2ecc71 !important;
+            box-shadow: 0 0 12px rgba(46, 204, 113, 0.65);
+        }
+        .playing-card.new-draw.selected {
+            border: 3px solid #3498db !important;
+            box-shadow: 0 6px 16px rgba(52, 152, 219, 0.55) !important;
+            transform: translateY(-10px) !important;
+        }
+        .playing-card .new-badge {
+            position: absolute;
+            bottom: 3px;
+            left: 0;
+            right: 0;
+            text-align: center;
+            font-size: 9px !important;
+            font-weight: 800 !important;
+            line-height: 1 !important;
+            letter-spacing: 0.3px;
+            color: #1e8449 !important;
+            background: rgba(255, 253, 248, 0.88);
+            padding: 1px 0;
+            pointer-events: none;
+            z-index: 2;
+        }
+
+        .buy-flag {
+            display: inline-block;
+            padding: 2px 8px;
+            border-radius: 999px;
+            font-size: 11px;
+            font-weight: bold;
+            background: rgba(241, 196, 15, 0.22);
+            color: #f1c40f;
+            border: 1px solid #f1c40f;
+        }
+        button.buy-btn-disabled {
+            background: #555 !important;
+            color: #999 !important;
+            cursor: not-allowed !important;
+            opacity: 0.65;
+            transform: none !important;
+        }
+
+        #status-msg { font-size: 13px; color: #bbb; margin-top: 2px; }
+
+        @media (max-width: 960px) {
+            .table-arena {
+                display: flex;
+                flex-direction: column;
+                align-items: center;
+            }
+            .seat-slot {
+                width: 100%;
+                align-items: center;
+                justify-content: center;
+            }
+            .opponent-pod,
+            .seat-top-right .opponent-pod,
+            .seat-mid-right .opponent-pod,
+            .seat-bot-right .opponent-pod {
+                align-items: center;
+            }
+            #round-title .round-heading { font-size: 34pt; }
+            #round-title .round-contract { font-size: 21pt; }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Login / Setup -->
+    <div id="setup">
+        <h1 style="margin-top:0; color:#f1c40f;">Shanghai Rummy</h1>
+        <p style="color:#ccc;">Enter your name to join the family table</p>
+        <input type="text" id="username" placeholder="Your Name">
+        <button onclick="connect()">Join Game</button>
+    </div>
+
+    <!-- Main Game Board / Lobby -->
+    <div id="game">
+        <!-- Lobby / Waiting Screen Box -->
+        <div id="lobby-container" style="display:none; text-align:center; margin: auto; background: rgba(0,0,0,0.4); padding: 30px; border-radius: 12px; max-width: 500px; width: 100%; box-shadow: 0 8px 20px rgba(0,0,0,0.4);">
+            <h2 style="color:#f1c40f; margin-top:0;">Game Lobby</h2>
+            <p id="lobby-subtitle" style="color:#ccc;">Click Ready when you are set to play</p>
+            
+            <div id="lobby-player-list" style="display: flex; flex-direction: column; gap: 8px; margin: 20px 0;"></div>
+            
+            <!-- Spinning Wheel Display Area -->
+            <div id="wheel-container" style="display:none; margin: 20px 0; background: rgba(0,0,0,0.5); padding: 20px; border-radius: 8px; border: 2px solid #f1c40f;">
+                <div style="font-size: 13px; text-transform: uppercase; letter-spacing: 1px; color: #aaa; margin-bottom: 8px;">Selecting First Player...</div>
+                <div id="spinning-name" style="font-size: 28px; font-weight: bold; color: #f1c40f; min-height: 40px; display: flex; align-items: center; justify-content: center;">-</div>
+            </div>
+
+            <!-- Countdown Display Area -->
+            <div id="countdown-display" style="font-size: 22px; font-weight: bold; color: #2ecc71; margin-bottom: 15px; display:none;"></div>
+
+            <button id="ready-btn" onclick="sendAction('TOGGLE_READY')" style="width: 100%; padding: 14px; font-size: 16px; background: #e74c3c; color: white;">I'm Ready</button>
+        </div>
+
+        <!-- Active Game Content (Visible only when PLAYING) -->
+        <div id="active-game-board" style="display:none; flex-direction:column; justify-content:space-between; flex:1; width:100%; gap:8px;">
+            
+            <!-- Spatial Open Felt Arena -->
+            <div class="table-arena" id="table-arena">
+                <!-- Opponent Seats Distributed Spatially Around Table -->
+                <div class="seat-slot seat-top-left" id="seat-top-left"></div>
+                <div class="seat-slot seat-top-center" id="seat-top-center"></div>
+                <div class="seat-slot seat-top-right" id="seat-top-right"></div>
+                <div class="seat-slot seat-mid-left" id="seat-mid-left"></div>
+                <div class="seat-slot seat-mid-right" id="seat-mid-right"></div>
+                <div class="seat-slot seat-bot-left" id="seat-bot-left"></div>
+                <div class="seat-slot seat-bot-right" id="seat-bot-right"></div>
+
+                <!-- Center Focal Point: Felt Round Title + Unboxed Piles + Turn Pill -->
+                <div class="center-core">
+                    <div id="round-title"></div>
+
+                    <div class="piles">
+                        <div class="pile-slot">
+                            <div class="pile-label">Draw Deck (<span id="deck-count">0</span>)</div>
+                            <div class="card deck-back" onclick="sendAction('DRAW_FROM_DECK')">DECK</div>
+                        </div>
+                        <div class="pile-slot">
+                            <div class="pile-label">Discard Pile</div>
+                            <div id="discard-pile">
+                                <div class="card" style="opacity:0.3; cursor:default; font-size:14px;">Empty</div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="turn-banner" id="turn-banner"></div>
+                </div>
+
+                <!-- Center Bottom: Inline Contract Builder or Table-Play Banner -->
+                <div class="center-bottom">
+                    <div id="inline-laydown-container" style="display:none; width:100%; max-width:680px; background:rgba(10, 30, 24, 0.85); border:2px solid #f1c40f; border-radius:10px; padding:12px 15px; text-align:center;">
+                        <div style="font-weight:bold; color:#f1c40f; margin-bottom:10px; font-size:14px;">Select cards in your hand, then click a Meld group below to assign them</div>
+                        <div id="inline-slots-container" style="display:flex; flex-wrap:wrap; gap:12px; justify-content:center; align-items:flex-start; margin-bottom:12px;"></div>
+                        <div style="display:flex; justify-content:center; gap:10px;">
+                            <button onclick="cancelInlineLaydown()" style="background:#7f8c8d; color:#fff; padding:8px 16px;">Cancel</button>
+                            <button onclick="submitInlineLaydown()" style="background:#2ecc71; padding:8px 16px;">Submit Contract</button>
+                        </div>
+                    </div>
+
+                    <div class="melds-board" id="melds-board"></div>
+                </div>
+            </div>
+
+            <!-- Bottom: Your Melds Above Action Buttons + Your Hand -->
+            <div class="player-zone">
+                <div class="my-melds-strip" id="my-melds-board"></div>
+                <div id="player-controls-container" style="min-height: 40px; display: flex; align-items: center; justify-content: center;"></div>
+                <div class="hand-container" id="my-hand"></div>
+                <div id="status-msg">Connected as <strong id="display-name" style="color:#f1c40f;"></strong></div>
+            </div>
+        </div>
+
+        <!-- Round End / Game Over Scoreboard Screen -->
+        <div id="round-end-container" style="display:none; text-align:center; margin:auto; background:rgba(0,0,0,0.85); padding:30px; border-radius:12px; max-width:640px; width:100%; box-shadow:0 8px 24px rgba(0,0,0,0.5); border:2px solid #f1c40f;">
+            <h2 id="round-end-title" style="color:#f1c40f; margin-top:0;">Round Complete!</h2>
+            <p id="round-end-subtitle" style="color:#ddd; margin-bottom:20px;"></p>
+
+            <div id="round-scoreboard-list" style="position:relative; display:flex; flex-direction:column; gap:10px; margin-bottom:18px;"></div>
+
+            <!-- Between-Round Ready Status Pills -->
+            <div id="round-ready-status-list" style="display:flex; flex-wrap:wrap; justify-content:center; gap:8px; margin-bottom:20px;"></div>
+
+            <!-- Dynamic Action Buttons Container -->
+            <div id="round-end-buttons" style="display:flex; gap:10px;"></div>
+        </div>
+
+        <!-- Detailed Scores Cross-Table Modal -->
+        <div id="detailed-scores-modal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.8); z-index:1000; justify-content:center; align-items:center;">
+            <div style="background:#1e272e; padding:24px; border-radius:12px; border:2px solid #f1c40f; max-width:700px; width:90%; box-shadow:0 8px 32px rgba(0,0,0,0.7);">
+                <h3 style="color:#f1c40f; margin-top:0; text-align:center;">📊 Detailed Score Crosstable</h3>
+                <div id="crosstable-container" style="overflow-x:auto; margin:20px 0;"></div>
+                <button onclick="closeDetailedScores()" style="width:100%; padding:12px; background:#7f8c8d; color:#fff; font-weight:bold; border-radius:6px; cursor:pointer;">Close Crosstable</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Wild Placement Splitter Modal -->
+    <div id="wild-placement-modal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.82); z-index:1100; justify-content:center; align-items:center;">
+        <div style="background:#1e272e; padding:24px; border-radius:12px; border:2px solid #f1c40f; max-width:440px; width:90%; text-align:center; box-shadow:0 8px 32px rgba(0,0,0,0.75);">
+            <h3 style="color:#f1c40f; margin-top:0; margin-bottom:8px;">Place Extra Wilds</h3>
+            <p id="wild-placement-msg" style="color:#ddd; margin-bottom:16px; font-size:14px;"></p>
+
+            <!-- Live Allocation Readout -->
+            <div style="display:flex; justify-content:space-around; align-items:center; background:rgba(255,255,255,0.06); padding:12px; border-radius:8px; margin-bottom:16px; border:1px solid rgba(255,255,255,0.12);">
+                <div>
+                    <div style="font-size:12px; color:#2ecc71; font-weight:bold; text-transform:uppercase;">High End (Top)</div>
+                    <div id="wild-high-count" style="font-size:24px; font-weight:bold; color:#fff;">0</div>
+                </div>
+                <div style="border-left:1px solid rgba(255,255,255,0.15); height:36px;"></div>
+                <div>
+                    <div style="font-size:12px; color:#bdc3c7; font-weight:bold; text-transform:uppercase;">Remaining</div>
+                    <div id="wild-remaining-count" style="font-size:24px; font-weight:bold; color:#f1c40f;">0</div>
+                </div>
+                <div style="border-left:1px solid rgba(255,255,255,0.15); height:36px;"></div>
+                <div>
+                    <div style="font-size:12px; color:#3498db; font-weight:bold; text-transform:uppercase;">Low End (Bottom)</div>
+                    <div id="wild-low-count" style="font-size:24px; font-weight:bold; color:#fff;">0</div>
+                </div>
+            </div>
+
+            <!-- Increment Buttons -->
+            <div style="display:flex; gap:10px; justify-content:center; margin-bottom:12px;">
+                <button id="wild-high-btn" style="flex:1; padding:12px; background:#2ecc71; color:#143d30; font-weight:bold; border-radius:6px; cursor:pointer; border:none;">
+                    +1 High (Top)
+                </button>
+                <button id="wild-low-btn" style="flex:1; padding:12px; background:#3498db; color:#fff; font-weight:bold; border-radius:6px; cursor:pointer; border:none;">
+                    +1 Low (Bottom)
+                </button>
+            </div>
+
+            <!-- Submit / Reset / Cancel -->
+            <div style="display:flex; gap:8px; justify-content:center;">
+                <button id="wild-reset-btn" style="padding:10px 14px; background:#34495e; color:#ecf0f1; font-weight:bold; border-radius:6px; cursor:pointer; border:none;">
+                    Reset
+                </button>
+                <button id="wild-submit-btn" style="flex:1; padding:10px; background:#f1c40f; color:#1e272e; font-weight:bold; border-radius:6px; cursor:pointer; border:none;">
+                    Confirm Placement
+                </button>
+                <button id="wild-cancel-btn" style="padding:10px 14px; background:#7f8c8d; color:#fff; font-weight:bold; border-radius:6px; cursor:pointer; border:none;">
+                    Cancel
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script src="script.js?v=5.0"></script>
+</body>
+</html>
