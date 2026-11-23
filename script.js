@@ -813,30 +813,41 @@ function renderGameCurrentState() {
     if (lastKnownState) renderGame(lastKnownState);
 }
 
+const RENDER_WS_BASE = "wss://shanghai-dtyp.onrender.com";
+
 function connect() {
-    myName = document.getElementById("username").value.trim();
-    if (!myName) { alert("Enter a name!"); return; }
+    const inputEl = document.getElementById("username");
+    const myName = (inputEl ? inputEl.value : "").trim();
+    if (!myName) return;
 
-    document.getElementById("setup").style.display = "none";
-    document.getElementById("game").style.display = "flex";
-    document.getElementById("display-name").innerText = myName;
+    const roomId = "family"; // or your room code / query param if dynamic
+    const statusEl = document.getElementById("status-msg");
+    if (statusEl) {
+        statusEl.textContent = "Connecting to table (waking server if idle)...";
+    }
 
-    const roomId = "family-room";
-    ws = new WebSocket(`ws://localhost:8000/ws/${roomId}/${myName}`);
+    const wsUrl = `${RENDER_WS_BASE}/ws/${encodeURIComponent(roomId)}/${encodeURIComponent(myName)}`;
+    socket = new WebSocket(wsUrl);
 
-    ws.onmessage = function(event) {
-        const data = JSON.parse(event.data);
-        if (data.type === "ERROR") {
-            alert(data.message);
-            return;
-        }
-
-        if (data.type === "GAME_STATE") {
-            updateNewCardHighlights(data.state);
-            lastKnownState = data.state;
-            renderGame(data.state);
+    socket.onopen = () => {
+        if (statusEl) {
+            statusEl.innerHTML = `Connected as <strong style="color:#f1c40f;">${myName}</strong>`;
         }
     };
+
+    socket.onclose = () => {
+        if (statusEl) {
+            statusEl.textContent = "Disconnected from server. Refresh or rejoin to reconnect.";
+        }
+    };
+
+    socket.onerror = () => {
+        if (statusEl) {
+            statusEl.textContent = "Connection error — server may still be spinning up.";
+        }
+    };
+
+    // Keep your existing socket.onmessage handler below
 }
 
 function sendAction(actionType, extraData = {}) {
