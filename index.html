@@ -416,6 +416,22 @@
             padding: 4px 6px;
         }
 
+        .hand-card {
+            transition: transform 140ms ease, opacity 140ms ease;
+        }
+
+        .hand-card.drag-shift-left {
+            transform: translateX(-10px);
+        }
+
+        .hand-card.drag-shift-right {
+            transform: translateX(10px);
+        }
+
+        .hand-card.is-dragging-reorder {
+            opacity: 0.45;
+        }
+
         .hand-group-cluster {
             display: inline-flex;
             flex-direction: column;
@@ -890,7 +906,7 @@
     <div id="setup">
         <h1 style="margin-top:0; color:#f1c40f;">Shanghai Rummy</h1>
         <p style="color:#ccc;">Enter your name to join the family table</p>
-        <input type="text" id="username" placeholder="Your Name">
+        <input type="text" id="username" placeholder="Your Name" maxlength="25">
         <button onclick="connect()">Join Game</button>
     </div>
 
@@ -1049,6 +1065,6 @@
         </div>
     </div>
 
-    <script src="script.js?v=5.0"></script>
+    <script src="script.js"></script>
 </body>
 </html>
