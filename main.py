@@ -3,7 +3,8 @@
 # =============================================================================
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
-from typing import List, Dict, Optional
+from typing import List, Dict, Optional, Tuple
+from itertools import combinations
 import json
 import random
 import asyncio
@@ -16,33 +17,37 @@ app = FastAPI()
 # =============================================================================
 CARDS_DEALT = 7
 
+DEAL_MINIGAME_SECONDS = 10
 EVAL_WINDOW_SECONDS = 10
 BUY_WINDOW_SECONDS = 5
 
-SPIN_DURATION_SECONDS = 3
+SPIN_DURATION_SECONDS = 2
 GAME_START_COUNTDOWN_SECONDS = 5
 NEXT_ROUND_COUNTDOWN_SECONDS = 3
 ROUND_END_PAUSE_SECONDS = 3
 
 ROUND_CONTRACTS = {
-    1: [{"type": "Set", "size": 3},{"type": "Set", "size": 3}],
-    2: [{"type": "Set", "size": 3},{"type": "Run", "size": 4}],
+    1: [{"type": "Set", "size": 3}, {"type": "Set", "size": 3}],
+    2: [{"type": "Set", "size": 3}, {"type": "Run", "size": 4}],
 }
 TOTAL_ROUNDS = len(ROUND_CONTRACTS)
 
 # BOT VARIABLES
 TARGET_PLAYERS = 4
-BOT_NAME_POOL = ["Thor","Odin","Freya"]
+BOT_NAME_POOL = ["Thor", "Odin", "Freya"]
 
 # =============================================================================
 # 1. GAME CLASSES & SCORING
 # =============================================================================
-
+CLEAN_DEAL_BONUS = -20
 CARD_POINT_VALUES = {
-    'A': 15,
-    'K': 10, 'Q': 10, 'J': 10, 'T': 10,
-    '3': 5, '4': 5, '5': 5, '6': 5, '7': 5, '8': 5, '9': 5
+    "A": 15,
+    "K": 10, "Q": 10, "J": 10, "T": 10,
+    "3": 5, "4": 5, "5": 5, "6": 5, "7": 5, "8": 5, "9": 5,
 }
+
+SUITS = ["\u2660", "\u2661", "\u2662", "\u2663"]
+RANKS = ["2", "3", "4", "5", "6", "7", "8", "9", "T", "J", "Q", "K", "A"]
 
 
 def get_card_points(card: "Card") -> int:
@@ -52,85 +57,99 @@ def get_card_points(card: "Card") -> int:
 
 
 class Card:
-    def __init__(self, value, suit):
+    def __init__(self, value: str, suit: str):
         self.value = value
         self.suit = suit
 
-    def to_dict(self):
+    def to_dict(self) -> Dict[str, str]:
         return {"value": self.value, "suit": self.suit}
 
-    def returns(self):
-        return {'value': self.value, 'suit': self.suit, 'display': f"{self.value} of {self.suit}"}
+    def returns(self) -> Dict[str, str]:
+        return {"value": self.value, "suit": self.suit, "display": f"{self.value} of {self.suit}"}
 
-    def is_wild(self):
-        return self.value in ['Joker', '2']
+    def is_wild(self) -> bool:
+        return self.value in ["Joker", "2"]
 
 
 class Deck_of_Cards:
-    def __init__(self, jokers=True, number_of_Decks=2):
+    def __init__(self, jokers: bool = True, number_of_Decks: int = 2):
         self.jokers = jokers
         self.number_of_Decks = number_of_Decks
-        self.cards = []
+        self.cards: List[Card] = []
         self.build()
 
     def build(self):
-        n = 0
-        while n < self.number_of_Decks:
-            for suit in ["\u2660", "\u2661", "\u2662", "\u2663"]:
-                for value in ['2', '3', '4', '5', '6', '7', '8', '9', 'T', 'J', 'Q', 'K', 'A']:
+        self.cards = []
+        for _ in range(self.number_of_Decks):
+            for suit in SUITS:
+                for value in RANKS:
                     self.cards.append(Card(value, suit))
             if self.jokers:
-                self.cards.append(Card('Joker', "\u2605"))
-                self.cards.append(Card('Joker', "\u2606"))
-            n += 1
+                self.cards.append(Card("Joker", "\u2605"))
+                self.cards.append(Card("Joker", "\u2606"))
         random.shuffle(self.cards)
 
 
 class Player:
-    def __init__(self, hand, is_bot: bool = False):
-        self.status = 'Up'
+    def __init__(self, hand: List[Card], is_bot: bool = False):
+        self.status = "Up"
         self.buys_remaining = 3
         self.score = 0
-        self.hand = hand
-        self.table = []
+        self.hand: List[Card] = list(hand)
+        self.table: List[Dict] = []
         self.is_ready = True if is_bot else False
         self.is_bot = is_bot
         self.is_disconnected = False
         self.has_drawn = False
         self.has_laid_down = False
         self.laid_down_this_turn = False
-        self.valueDict = {'Joker': 1, '2': 2, '3': 3, '4': 4, '5': 5, '6': 6, '7': 7, '8': 8, '9': 9, 'T': 10, 'J': 11, 'Q': 12, 'K': 13, 'A': 14}
-    
-    def sortHand(self, suit=False):
+        self.clean_deal_applied_this_round = False
+        self.valueDict = {
+            "Joker": 1, "2": 2, "3": 3, "4": 4, "5": 5, "6": 6, "7": 7,
+            "8": 8, "9": 9, "T": 10, "J": 11, "Q": 12, "K": 13, "A": 14,
+        }
+
+    def sortHand(self, suit: bool = False):
         if suit:
-            self.hand = sorted(self.hand, key=lambda x: (not x.is_wild(), x.suit, self.valueDict[x.value]), reverse=True)
+            self.hand = sorted(
+                self.hand,
+                key=lambda x: (not x.is_wild(), x.suit, self.valueDict.get(x.value, 0)),
+                reverse=True,
+            )
         else:
-            self.hand = sorted(self.hand, key=lambda x: self.valueDict[x.value], reverse=True)
+            self.hand = sorted(
+                self.hand,
+                key=lambda x: self.valueDict.get(x.value, 0),
+                reverse=True,
+            )
 
 
 class MeldValidator:
-    VALUE_MAP = {'3': 3, '4': 4, '5': 5, '6': 6, '7': 7, '8': 8,
-                 '9': 9, 'T': 10, 'J': 11, 'Q': 12, 'K': 13, 'A': 14}
+    VALUE_MAP = {
+        "3": 3, "4": 4, "5": 5, "6": 6, "7": 7, "8": 8,
+        "9": 9, "T": 10, "J": 11, "Q": 12, "K": 13, "A": 14,
+    }
 
     @classmethod
-    def validate_set(cls, cards: List[Card], allow_wild_majority: bool = False):
+    def validate_set(cls, cards: List[Card], allow_wild_majority: bool = False) -> bool:
+        if not cards:
+            return False
         wilds = [c for c in cards if c.is_wild()]
         non_wilds = [c for c in cards if not c.is_wild()]
 
-        if all(c.is_wild() for c in cards):
+        if not non_wilds:
             return True
 
         if not allow_wild_majority and len(wilds) > len(non_wilds):
             return False
 
         target_value = non_wilds[0].value
-        for c in non_wilds:
-            if c.value != target_value:
-                return False
-        return True
+        return all(c.value == target_value for c in non_wilds)
 
     @classmethod
-    def validate_run(cls, cards: List[Card], allow_wild_majority: bool = False):
+    def validate_run(cls, cards: List[Card], allow_wild_majority: bool = False) -> bool:
+        if not cards:
+            return False
         wilds = [c for c in cards if c.is_wild()]
         non_wilds = [c for c in cards if not c.is_wild()]
 
@@ -141,17 +160,15 @@ class MeldValidator:
             return False
 
         target_suit = non_wilds[0].suit
-
-        for c in non_wilds:
-            if c.suit != target_suit:
-                return False
+        if any(c.suit != target_suit for c in non_wilds):
+            return False
 
         numeric_vals = []
         for c in non_wilds:
-            val = c.value
-            if val not in cls.VALUE_MAP:
+            val = cls.VALUE_MAP.get(c.value)
+            if val is None:
                 return False
-            numeric_vals.append(cls.VALUE_MAP[val])
+            numeric_vals.append(val)
 
         if len(numeric_vals) != len(set(numeric_vals)):
             return False
@@ -160,10 +177,7 @@ class MeldValidator:
         span = numeric_vals[-1] - numeric_vals[0] + 1
         internal_gaps = span - len(non_wilds)
 
-        if internal_gaps < 0 or internal_gaps > len(wilds):
-            return False
-
-        return True
+        return 0 <= internal_gaps <= len(wilds)
 
     @classmethod
     def sort_meld(
@@ -171,7 +185,7 @@ class MeldValidator:
         cards: List[Card],
         meld_type: str,
         wild_placement: str = "high",
-        wild_placements: List[str] = None
+        wild_placements: Optional[List[str]] = None,
     ) -> List[Card]:
         if not cards:
             return []
@@ -181,7 +195,7 @@ class MeldValidator:
 
         if meld_type == "Set":
             non_wilds.sort(key=lambda x: cls.VALUE_MAP.get(x.value, 0), reverse=True)
-            return non_wilds + wilds
+            return  wilds + non_wilds
 
         if meld_type == "Run":
             non_wilds.sort(key=lambda x: cls.VALUE_MAP.get(x.value, 0), reverse=True)
@@ -191,14 +205,14 @@ class MeldValidator:
             max_val = cls.VALUE_MAP[non_wilds[0].value]
             min_val = cls.VALUE_MAP[non_wilds[-1].value]
 
-            non_wild_by_val = {}
+            non_wild_by_val: Dict[int, Card] = {}
             for c in non_wilds:
                 v = cls.VALUE_MAP.get(c.value)
                 if v is not None and v not in non_wild_by_val:
                     non_wild_by_val[v] = c
 
             wild_pool = list(wilds)
-            sorted_run = []
+            sorted_run: List[Card] = []
 
             for v in range(max_val, min_val - 1, -1):
                 if v in non_wild_by_val:
@@ -219,7 +233,12 @@ class MeldValidator:
         return cards
 
     @classmethod
-    def extract_reclaimed_wilds(cls, existing_cards: List[Card], played_cards: List[Card], meld_type: str) -> List[Card]:
+    def extract_reclaimed_wilds(
+        cls,
+        existing_cards: List[Card],
+        played_cards: List[Card],
+        meld_type: str,
+    ) -> List[Card]:
         if meld_type != "Run" or not existing_cards or not played_cards:
             return []
 
@@ -237,7 +256,7 @@ class MeldValidator:
         if first_nw_idx is None or first_nw_val is None:
             return []
 
-        wild_slot_map = {}
+        wild_slot_map: Dict[int, Card] = {}
         for idx, card in enumerate(existing_cards):
             if card.is_wild():
                 slot_rank = first_nw_val + (first_nw_idx - idx)
@@ -246,7 +265,7 @@ class MeldValidator:
         if not wild_slot_map:
             return []
 
-        reclaimed = []
+        reclaimed: List[Card] = []
         for p_card in played_cards:
             if not p_card.is_wild() and p_card.suit == target_suit and p_card.value in cls.VALUE_MAP:
                 p_val = cls.VALUE_MAP[p_card.value]
@@ -260,11 +279,20 @@ class MeldValidator:
 # 2. GAME ROOM & CONNECTION MANAGEMENT
 # =============================================================================
 def get_decks_for_player_count(player_count: int) -> int:
+    if player_count == 1:
+        return 1
     if player_count >= 8:
         return 4
     if player_count >= 6:
         return 3
     return 2
+
+
+def _extract_card_spec(raw_card) -> Tuple[Optional[str], Optional[str]]:
+    if isinstance(raw_card, dict):
+        return raw_card.get("value"), raw_card.get("suit")
+    return getattr(raw_card, "value", None), getattr(raw_card, "suit", None)
+
 
 class GameRoom:
     def __init__(self, room_id: str):
@@ -273,27 +301,27 @@ class GameRoom:
         self.players: Dict[str, Player] = {}
         self.player_order: List[str] = []
         self.current_turn_index = 0
-        self.deck = None
-        self.pile = []
+        self.deck: Optional[Deck_of_Cards] = None
+        self.pile: List[Card] = []
         self.status = "WAITING"
         self.countdown = 0
-        self.selected_starter = None
-        self.round_summary = None
-        self.score_history = {}
+        self.selected_starter: Optional[str] = None
+        self.score_history: Dict[str, List[int]] = {}
         self.round_contracts = ROUND_CONTRACTS
         self.max_rounds = TOTAL_ROUNDS
         self.current_round = 1
         self._bot_task: Optional[asyncio.Task] = None
+        self._countdown_task: Optional[asyncio.Task] = None
         self._bot_checked_buy_for_discard_seq: set = set()
-        self.last_discard_by_player: Dict[str, tuple] = {}
+        self.last_discard_by_player: Dict[str, Tuple[str, str]] = {}
+        self.discard_blocked_for_turn: bool = False
 
-        #Round Finish
-        self.round_summary = None
-        self.last_discard_by_player.clear()
+        # Round Finish
+        self.round_summary: Optional[Dict] = None
         self.round_winner: Optional[str] = None
         self.round_pause_ends_at: float = 0.0
         self._round_pause_task: Optional[asyncio.Task] = None
-        self.recent_event = None
+        self.recent_event: Optional[Dict] = None
         self._event_seq = 0
 
         # Eval window state
@@ -307,9 +335,191 @@ class GameRoom:
         self.buy_interested: List[str] = []
         self._buy_timer_task: Optional[asyncio.Task] = None
 
-    #BOT FUNCTIONS
+        # dealing minigame
+        self.clean_deal_event = None
+        self.deal_seq: int = 0
+        self.dealing_ends_at: float = 0.0
+        self.minigame_ends_at: float = 0.0
+        self.minigame_scores: Dict[str, int] = {}
+        self.minigame_winner: Optional[str] = None
+        self._dealing_task: Optional[asyncio.Task] = None
+        self._minigame_task: Optional[asyncio.Task] = None
+        self.deal_meter_locked_event: asyncio.Event = asyncio.Event()
+        self.deal_minigame = {
+            "active": False,
+            "dealing": False,
+            "target_cards": CARDS_DEALT,
+            "cards_per_player": CARDS_DEALT,
+            "seq": 0,
+        }
+
+    def cancel_countdown(self):
+        self.countdown = 0
+        if self._countdown_task and not self._countdown_task.done():
+            self._countdown_task.cancel()
+        self._countdown_task = None
+
+    def cancel_deal_phases(self):
+        self.dealing_ends_at = 0.0
+        self.minigame_ends_at = 0.0
+        if getattr(self, "_dealing_task", None) and not self._dealing_task.done():
+            self._dealing_task.cancel()
+        if getattr(self, "_minigame_task", None) and not self._minigame_task.done():
+            self._minigame_task.cancel()
+        self._dealing_task = None
+        self._minigame_task = None
+
+    def _deal_round_cards(self):
+        self.deck = Deck_of_Cards(
+            jokers=True,
+            number_of_Decks=get_decks_for_player_count(len(self.player_order)),
+        )
+        self.pile = []
+        for username in self.player_order:
+            player = self.players[username]
+            player.hand = [self.deck.cards.pop() for _ in range(CARDS_DEALT) if self.deck.cards]
+            player.sortHand(suit=False)
+            player.has_drawn = False
+            player.has_laid_down = False
+            player.laid_down_this_turn = False
+            player.buys_remaining = 3
+            player.table = []
+
+        if self.deck.cards:
+            self.pile.append(self.deck.cards.pop())
+
+    async def _run_dealing_and_minigame(self):
+        """Run DEALING + MINIGAME, deal cards, and open eval_window once dealt."""
+        try:
+            self.deal_seq += 1
+            cards_per_player = CARDS_DEALT
+            player_count = max(1, len(self.players))
+            total_dealt_target = cards_per_player * player_count
+
+            for p in self.players.values():
+                p.clean_deal_applied_this_round = False
+                p.hand = []
+                p.table = []
+
+            self.deck = None
+            self.pile = []
+            self.minigame_scores = {}
+            self.minigame_winner = None
+            self.clean_deal_event = None
+
+            self.deal_minigame = {
+                "active": False,
+                "dealing": True,
+                "target_cards": total_dealt_target,
+                "cards_per_player": cards_per_player,
+                "seq": self.deal_seq,
+                "scores": {name: 0 for name in self.players},
+                "winner": None,
+                "clean_deal_event": None,
+            }
+            self.eval_window_open = False
+            self.eval_window_ends_at = 0.0
+
+            # 1. Brief DEALING phase before the minigame opens
+            self.status = "DEALING"
+            self.dealing_ends_at = time.time() + 0.6
+            await self.broadcast_state()
+            await asyncio.sleep(0.6)
+            self.dealing_ends_at = 0.0
+
+            # 2. MINIGAME phase: short delay for bot dealers, full timer for human dealers
+            self.status = "MINIGAME"
+            self.deal_minigame["active"] = True
+            self.deal_minigame["dealing"] = False
+
+            dealer_name = self.player_order[-1] if self.player_order else None
+            dealer_player = self.players.get(dealer_name) if dealer_name else None
+            is_bot_dealer = bool(
+                getattr(dealer_player, "is_bot", False)
+                or getattr(dealer_player, "is_disconnected", False)
+            )
+
+            minigame_duration = 1.25 if is_bot_dealer else float(DEAL_MINIGAME_SECONDS)
+            self.minigame_ends_at = time.time() + minigame_duration
+            await self.broadcast_state()
+
+            if is_bot_dealer:
+                await asyncio.sleep(minigame_duration)
+            else:
+                self.deal_meter_locked_event.clear()
+                try:
+                    await asyncio.wait_for(self.deal_meter_locked_event.wait(), timeout=minigame_duration)
+                except asyncio.TimeoutError:
+                    pass
+
+            # 3. Stop minigame timer, deal cards, and broadcast PLAYING immediately
+            self.deal_minigame["active"] = False
+            self.deal_minigame["dealing"] = False
+            self.minigame_ends_at = 0.0
+            self._deal_round_cards()
+            self.eval_window_open = True
+            self.status = "PLAYING"
+            await self.broadcast_state()
+
+            order_count = len(self.player_order) if self.player_order else player_count
+            total_deal_seconds = order_count * cards_per_player * 0.085 + 0.35 + 0.15
+            if total_deal_seconds > 0:
+                await asyncio.sleep(total_deal_seconds)
+
+            if self.status == "PLAYING" and self.pile:
+                self.open_eval_window(float(EVAL_WINDOW_SECONDS))
+            await self.broadcast_state()
+
+        except asyncio.CancelledError:
+            pass
+
+    def current_turn_player(self) -> Optional[str]:
+        if not self.player_order:
+            return None
+        self.current_turn_index %= len(self.player_order)
+        return self.player_order[self.current_turn_index]
+
+    def _take_matching_cards_from_hand(self, player: Player, raw_cards: List) -> Optional[List[Card]]:
+        """Remove requested cards from a copy of player.hand; return cards or None if missing."""
+        taken: List[Card] = []
+        temp_hand = list(player.hand)
+        for rc in raw_cards:
+            c_val, c_suit = _extract_card_spec(rc)
+            matched_idx = next(
+                (i for i, hc in enumerate(temp_hand) if hc.value == c_val and hc.suit == c_suit),
+                None,
+            )
+            if matched_idx is None:
+                return None
+            taken.append(temp_hand.pop(matched_idx))
+        player.hand = temp_hand
+        return taken
+
+    def _complete_turn_after_discard(self, username: str, player: Player, discarded: Card) -> bool:
+        """Append discard to pile, advance turn or end round. Returns True if round ended."""
+        self.pile.append(discarded)
+        self.last_discard_by_player[username] = (discarded.value, discarded.suit)
+        self.discard_blocked_for_turn = False
+        player.has_drawn = False
+
+        if len(player.hand) == 0:
+            if player.laid_down_this_turn:
+                self.record_table_event(username, "DOWN_AND_OUT", duration=ROUND_END_PAUSE_SECONDS)
+            else:
+                self.record_table_event(username, "OUT", duration=ROUND_END_PAUSE_SECONDS)
+            self.finish_round(username)
+            return True
+
+        self.current_turn_index = (self.current_turn_index + 1) % len(self.player_order)
+        next_player_name = self.player_order[self.current_turn_index]
+        self.players[next_player_name].has_drawn = False
+        self.players[next_player_name].laid_down_this_turn = False
+        self.open_buy_window()
+        return False
+
+    # BOT FUNCTIONS
     def human_player_count(self) -> int:
-        return sum(1 for name, p in self.players.items() if not getattr(p, "is_bot", False))
+        return sum(1 for p in self.players.values() if not getattr(p, "is_bot", False))
 
     def bots_needed_for_four(self) -> int:
         return max(0, TARGET_PLAYERS - self.human_player_count())
@@ -343,14 +553,21 @@ class GameRoom:
             self.player_order.append(bot_name)
             current_bots.append(bot_name)
 
+    def _clear_bots(self):
+        for b_name in [n for n, p in list(self.players.items()) if p.is_bot]:
+            self.players.pop(b_name, None)
+            if b_name in self.player_order:
+                self.player_order.remove(b_name)
+            self.score_history.pop(b_name, None)
+
     def _has_active_bot_control(self, name: str) -> bool:
         p = self.players.get(name)
-        if not p:
-            return False
-        return bool(p.is_bot or p.is_disconnected)
+        return bool(p and (p.is_bot or p.is_disconnected))
 
     def schedule_bot_tick(self, delay: float = 1.5):
         """Schedule a single non-overlapping bot step after a pacing delay."""
+        if self.eval_window_open:
+            return
         if self.status not in ("PLAYING", "ROUND_END"):
             return
         if self._bot_task and not self._bot_task.done():
@@ -361,6 +578,9 @@ class GameRoom:
         try:
             await asyncio.sleep(initial_delay)
             while self.status in ("PLAYING", "ROUND_END"):
+                if self.eval_window_open:
+                    await asyncio.sleep(0.5)
+                    continue
                 acted = await self._step_bots_once()
                 if not acted:
                     break
@@ -370,17 +590,16 @@ class GameRoom:
         finally:
             self._bot_task = None
 
-
-
     async def _step_bots_once(self) -> bool:
         """Perform at most one bot action (between-round ready or active turn). Returns True if state changed."""
-        # 0. Allow non-active bots to flag buy interest while the buy window is open
-        if self.status == "PLAYING" and self.buy_window_open:
+        if self.eval_window_open:
+            return False
+
+        if self.status == "PLAYING" and self.buy_window_open and not self.eval_window_open:
             if self._try_bot_flag_buy():
                 await self.broadcast_state()
                 return True
 
-        # 1. Auto-ready bots between rounds and start next round countdown when all are ready
         if self.status == "ROUND_END" and self.players:
             changed_ready = False
             for p in self.players.values():
@@ -389,27 +608,7 @@ class GameRoom:
                     changed_ready = True
 
             if all(p.is_ready for p in self.players.values()):
-                self.status = "ROUND_COUNTDOWN"
-                self.countdown = NEXT_ROUND_COUNTDOWN_SECONDS
-                await self.broadcast_state()
-
-                for i in range(NEXT_ROUND_COUNTDOWN_SECONDS, 0, -1):
-                    await asyncio.sleep(1)
-                    if self.status != "ROUND_COUNTDOWN":
-                        return True
-                    if not all(p.is_ready for p in self.players.values()):
-                        self.status = "ROUND_END"
-                        self.countdown = 0
-                        await self.broadcast_state()
-                        return True
-                    self.countdown = i - 1
-                    await self.broadcast_state()
-
-                if self.status == "ROUND_COUNTDOWN":
-                    for p in self.players.values():
-                        p.is_ready = False
-                    self.start_next_round(total_rounds=self.max_rounds)
-                    await self.broadcast_state()
+                self._start_round_countdown()
                 return True
 
             if changed_ready:
@@ -417,81 +616,53 @@ class GameRoom:
                 return True
             return False
 
-        # 2. Take active turn if current player is bot-controlled and windows are closed
-        if self.status != "PLAYING" or not self.player_order:
-            return False
-        if self.eval_window_open:
+        if self.status != "PLAYING" or not self.player_order or self.eval_window_open:
             return False
 
-        actor_name = self.player_order[self.current_turn_index % len(self.player_order)]
-        if not self._has_active_bot_control(actor_name):
+        actor_name = self.current_turn_player()
+        if not actor_name or not self._has_active_bot_control(actor_name):
             return False
 
         actor = self.players.get(actor_name)
-        if not actor:
+        if not actor or (self.buy_window_open and actor.has_drawn):
             return False
-
-        # During a buy window, only the active bot whose turn it is to draw can act (free discard pickup)
-        if self.buy_window_open and actor.has_drawn:
+        
+        if self.eval_window_open or self.status != "PLAYING":
             return False
 
         if not actor.has_drawn:
-            if not self.eval_window_open and self._try_bot_take_discard(actor):
+            if self._try_bot_take_discard(actor):
                 await self.broadcast_state()
                 return True
-
             if self.buy_window_open:
                 return False
-
             if self.draw_single_deck_card(actor):
                 actor.has_drawn = True
                 await self.broadcast_state()
                 return True
             return False
 
-        # Try laying down if not yet down and hand has a valid contract combination
-        if not actor.has_laid_down:
-            laid_down = self._try_bot_laydown(actor)
-            if laid_down:
-                actor.has_laid_down = True
-                actor.laid_down_this_turn = True
-                if len(actor.hand) == 0:
-                    self.record_table_event(actor_name, "DOWN_AND_OUT", duration=ROUND_END_PAUSE_SECONDS)
-                    self.finish_round(actor_name)
-                await self.broadcast_state()
-                return True
+        if not actor.has_laid_down and self._try_bot_laydown(actor):
+            actor.has_laid_down = True
+            actor.laid_down_this_turn = True
+            if len(actor.hand) == 0:
+                self.record_table_event(actor_name, "DOWN_AND_OUT", duration=ROUND_END_PAUSE_SECONDS)
+                self.finish_round(actor_name)
+            await self.broadcast_state()
+            return True
 
-        # If already down, try playing any valid single card onto an existing table meld
-        if actor.has_laid_down and len(actor.hand) > 0:
-            played_onto_table = self._try_bot_play_on_table(actor)
-            if played_onto_table:
-                if len(actor.hand) == 0:
-                    if actor.laid_down_this_turn:
-                        self.record_table_event(actor_name, "DOWN_AND_OUT", duration=ROUND_END_PAUSE_SECONDS)
-                    self.finish_round(actor_name)
-                await self.broadcast_state()
-                return True
-
-        # Discard a card to end turn (prefer highest point card, avoiding wilds if possible)
-        if actor.hand:
-            discard_idx = self._choose_bot_discard_index(actor.hand)
-            discarded = actor.hand.pop(discard_idx)
-            self.pile.append(discarded)
-            self.last_discard_by_player[actor_name] = (discarded.value, discarded.suit)
-            actor.has_drawn = False
-
+        if actor.has_laid_down and actor.hand and self._try_bot_play_on_table(actor):
             if len(actor.hand) == 0:
                 if actor.laid_down_this_turn:
                     self.record_table_event(actor_name, "DOWN_AND_OUT", duration=ROUND_END_PAUSE_SECONDS)
                 self.finish_round(actor_name)
-                await self.broadcast_state()
-                return True
+            await self.broadcast_state()
+            return True
 
-            self.current_turn_index = (self.current_turn_index + 1) % len(self.player_order)
-            next_player_name = self.player_order[self.current_turn_index]
-            self.players[next_player_name].has_drawn = False
-            self.players[next_player_name].laid_down_this_turn = False
-            self.open_buy_window()
+        if actor.hand:
+            discard_idx = self._choose_bot_discard_index(actor.hand)
+            discarded = actor.hand.pop(discard_idx)
+            self._complete_turn_after_discard(actor_name, actor, discarded)
             await self.broadcast_state()
             return True
 
@@ -504,11 +675,9 @@ class GameRoom:
         return None
 
     def _would_keep_card_over_deadwood(self, player: Player, card: Card, player_name: Optional[str] = None) -> bool:
-        """Ensure a card isn't flagged as useful if the bot would immediately discard it over deadwood."""
         if card.is_wild():
             return True
 
-        # Score the candidate card as if it were in hand alongside current cards
         c_val = MeldValidator.VALUE_MAP.get(card.value)
         candidate_score = 0
         for other in player.hand:
@@ -527,7 +696,6 @@ class GameRoom:
 
         candidate_key = (candidate_score, -get_card_points(card))
 
-        # Find the lowest keep-value among non-wild cards currently in hand
         non_wild_indices = [i for i, c in enumerate(player.hand) if not c.is_wild()]
         if not non_wild_indices:
             return True
@@ -551,31 +719,28 @@ class GameRoom:
 
         resolved_name = player_name or self._bot_name_for_player(player)
 
-        # Never treat a card this player just discarded as useful to re-take/buy
         if resolved_name and self.last_discard_by_player.get(resolved_name) == (card.value, card.suit):
             return False
 
-        # Wild cards (2s and Jokers) are always valuable
+        if player.has_laid_down:
+            #for owner_name in self.player_order:
+            #    owner = self.players.get(owner_name)
+            #    if not owner:
+            #        continue
+            #    for meld in owner.table:
+            #        meld_type = meld.get("type")
+            #        combined = list(meld.get("cards", [])) + [card]
+            #        is_valid = (
+            #            MeldValidator.validate_set(combined, allow_wild_majority=True)
+            #            if meld_type == "Set"
+            #            else MeldValidator.validate_run(combined, allow_wild_majority=True)
+            #        )
+            #        if is_valid:
+            #            return True
+            return False
+
         if card.is_wild():
             return True
-
-        # Once already laid down, only cards that immediately play onto table melds are useful
-        if player.has_laid_down:
-            for owner_name in self.player_order:
-                owner = self.players.get(owner_name)
-                if not owner:
-                    continue
-                for meld in owner.table:
-                    meld_type = meld.get("type")
-                    combined = list(meld.get("cards", [])) + [card]
-                    is_valid = (
-                        MeldValidator.validate_set(combined, allow_wild_majority=True)
-                        if meld_type == "Set"
-                        else MeldValidator.validate_run(combined, allow_wild_majority=True)
-                    )
-                    if is_valid:
-                        return True
-            return False
 
         required_melds = self.round_contracts.get(self.current_round, [])
         contract_match = False
@@ -603,14 +768,11 @@ class GameRoom:
                 ]
                 wilds = sum(1 for c in player.hand if c.is_wild())
 
-                nearby_count = sum(1 for v in same_suit_vals if abs(v - card_val) <= 2)
-                if nearby_count == 0:
+                if not any(abs(v - card_val) <= 2 for v in same_suit_vals):
                     continue
 
                 combined_vals = sorted(set(same_suit_vals + [card_val]))
-                min_v = min(combined_vals)
-                max_v = max(combined_vals)
-                span = max_v - min_v + 1
+                span = combined_vals[-1] - combined_vals[0] + 1
                 internal_gaps = max(0, span - len(combined_vals))
 
                 if internal_gaps <= wilds and (len(combined_vals) + wilds) >= req_size:
@@ -629,15 +791,13 @@ class GameRoom:
         if not self.buy_window_open or self.eval_window_open or not self.pile or not self.player_order:
             return False
 
-        active_name = self.player_order[self.current_turn_index % len(self.player_order)]
+        active_name = self.current_turn_player()
         top_card = self.pile[-1]
         discard_token = (self._event_seq, top_card.value, top_card.suit)
         changed = False
 
         for name in self.player_order:
-            if name == active_name:
-                continue
-            if not self._has_active_bot_control(name):
+            if name == active_name or not self._has_active_bot_control(name):
                 continue
 
             check_key = (name, discard_token)
@@ -646,9 +806,7 @@ class GameRoom:
             self._bot_checked_buy_for_discard_seq.add(check_key)
 
             player = self.players.get(name)
-            if not player or player.buys_remaining <= 0:
-                continue
-            if name in self.buy_interested:
+            if not player or player.buys_remaining <= 0 or name in self.buy_interested:
                 continue
 
             if self._is_card_useful_for_bot(player, top_card, player_name=name, require_deadwood_beat=True):
@@ -658,14 +816,13 @@ class GameRoom:
         return changed
 
     def _try_bot_take_discard(self, player: Player) -> bool:
-        if not self.pile or player.has_drawn or self.eval_window_open:
+        if not self.pile or player.has_drawn or self.eval_window_open or self.discard_blocked_for_turn:
             return False
         top_card = self.pile[-1]
         actor_name = self._bot_name_for_player(player)
         if not self._is_card_useful_for_bot(player, top_card, player_name=actor_name):
             return False
 
-        # Active player taking the discard for free cancels any open buy window
         if self.buy_window_open:
             self.cancel_buy_window()
 
@@ -680,14 +837,11 @@ class GameRoom:
         card_idx: int,
         player_name: Optional[str] = None,
         include_useful_bonus: bool = True,
-    ) -> tuple:
+    ) -> Tuple[int, int]:
         if card.is_wild():
-            # Wilds are very valuable to keep (high keep score, low point penalty if stuck)
             return (1000, -get_card_points(card))
 
-        keep_score = 0
-        if include_useful_bonus and self._is_card_useful_for_bot(player, card, player_name=player_name):
-            keep_score += 50
+        keep_score = 50 if (include_useful_bonus and self._is_card_useful_for_bot(player, card, player_name=player_name)) else 0
 
         c_val = MeldValidator.VALUE_MAP.get(card.value)
         for other_idx, other in enumerate(player.hand):
@@ -704,7 +858,6 @@ class GameRoom:
                     elif diff == 2:
                         keep_score += 8
 
-        # Lower keep_score = better card to discard; if tied, prefer discarding higher point deadwood
         return (keep_score, -get_card_points(card))
 
     def _choose_bot_discard_index(self, hand: List[Card], player: Optional[Player] = None) -> int:
@@ -712,23 +865,20 @@ class GameRoom:
             return 0
         temp_player = player if player is not None else Player(hand)
         best_idx = 0
-        best_keep_key = None
+        best_keep_key = self._card_keep_value_for_bot(temp_player, hand[0], 0)
 
-        for idx, c in enumerate(hand):
-            key = self._card_keep_value_for_bot(temp_player, c, idx)
-            if best_keep_key is None or key < best_keep_key:
+        for idx in range(1, len(hand)):
+            key = self._card_keep_value_for_bot(temp_player, hand[idx], idx)
+            if key < best_keep_key:
                 best_keep_key = key
                 best_idx = idx
 
         return best_idx
 
     def _try_bot_laydown(self, player: Player) -> bool:
-        """Simple exact-size contract matcher for Sets and Runs."""
         required_melds = self.round_contracts.get(self.current_round, [])
         if not required_melds:
             return False
-
-        from itertools import combinations
 
         used_indices = set()
         built_melds = []
@@ -743,10 +893,9 @@ class GameRoom:
             found_combo = None
             for combo in combinations(available, req_size):
                 cards = [c for _, c in combo]
-                if req_type == "Set" and MeldValidator.validate_set(cards):
-                    found_combo = combo
-                    break
-                if req_type == "Run" and MeldValidator.validate_run(cards):
+                if (req_type == "Set" and MeldValidator.validate_set(cards)) or (
+                    req_type == "Run" and MeldValidator.validate_run(cards)
+                ):
                     found_combo = combo
                     break
 
@@ -784,7 +933,7 @@ class GameRoom:
                         return True
         return False
 
-    #GAME FUNCTIONS
+    # GAME FUNCTIONS
     def replenish_draw_pile_if_needed(self) -> bool:
         if self.deck and len(self.deck.cards) > 0:
             return True
@@ -798,6 +947,8 @@ class GameRoom:
         return False
 
     def draw_single_deck_card(self, target_player: Player) -> bool:
+        if self.eval_window_open:
+            return False
         if not self.replenish_draw_pile_if_needed():
             return False
         target_player.hand.append(self.deck.cards.pop())
@@ -820,7 +971,6 @@ class GameRoom:
         self.buy_window_ends_at = time.time() + duration
         self.buy_interested = []
         self.schedule_bot_tick(0.75)
-        self._bot_checked_buy_for_discard_seq = set()
         self._buy_timer_task = asyncio.create_task(self._buy_window_countdown(duration))
 
     async def _buy_window_countdown(self, duration: float):
@@ -831,7 +981,7 @@ class GameRoom:
             pass
 
     async def resolve_buy_window(self):
-        if not self.buy_window_open:
+        if not self.buy_window_open or self.eval_window_open:
             return
 
         interested_set = set(self.buy_interested)
@@ -846,38 +996,34 @@ class GameRoom:
 
         n = len(self.player_order)
         active_idx = self.current_turn_index % n
-        active_player_name = self.player_order[active_idx]
-        active_player = self.players.get(active_player_name)
-
-        # Priority order: next player after active turn, wrapping around to active player last
         priority_names = [
             self.player_order[(active_idx + offset) % n]
             for offset in range(1, n + 1)
         ]
 
-        winning_buyer_name = None
-        for candidate_name in priority_names:
-            candidate = self.players.get(candidate_name)
-            if candidate and candidate_name in interested_set and candidate.buys_remaining > 0:
-                winning_buyer_name = candidate_name
-                break
+        winning_buyer_name = next(
+            (
+                candidate_name
+                for candidate_name in priority_names
+                if candidate_name in interested_set
+                and self.players.get(candidate_name)
+                and self.players[candidate_name].buys_remaining > 0
+            ),
+            None,
+        )
 
         if winning_buyer_name:
             buyer = self.players[winning_buyer_name]
             bought_card = self.pile.pop()
             buyer.hand.append(bought_card)
             buyer.buys_remaining -= 1
+            self.discard_blocked_for_turn = True
             self.record_table_event(winning_buyer_name, "BOUGHT", duration=1.5)
             self.draw_single_deck_card(buyer)
 
-            # Active player automatically receives a card from the draw pile since discard was bought
-            if active_player and not active_player.has_drawn:
-                if self.draw_single_deck_card(active_player):
-                    active_player.has_drawn = True
-
         await self.broadcast_state()
         if self.status == "PLAYING":
-              self.schedule_bot_tick(1.5)
+            self.schedule_bot_tick(1.5)
 
     def cancel_eval_window(self):
         self.eval_window_open = False
@@ -905,7 +1051,7 @@ class GameRoom:
                 self.open_buy_window()
             await self.broadcast_state()
             if self.status == "PLAYING":
-              self.schedule_bot_tick(0.75)
+                self.schedule_bot_tick(0.75)
         except asyncio.CancelledError:
             pass
 
@@ -923,20 +1069,15 @@ class GameRoom:
                 self.player_order.append(username)
 
     def remove_connection(self, username: str):
-        if username in self.connections:
-            del self.connections[username]
+        self.connections.pop(username, None)
         if username in self.buy_interested:
             self.buy_interested.remove(username)
 
-        # In the lobby ("WAITING"), remove the player completely so their name frees up
-        # and doesn't block remaining players from readying up / starting.
         if self.status == "WAITING":
-            if username in self.players:
-                del self.players[username]
+            self.players.pop(username, None)
             if username in self.player_order:
                 self.player_order.remove(username)
-            if username in self.score_history:
-                del self.score_history[username]
+            self.score_history.pop(username, None)
         else:
             player = self.players.get(username)
             if player and not player.is_bot:
@@ -944,27 +1085,111 @@ class GameRoom:
                 if self.status in ("PLAYING", "ROUND_END"):
                     self.schedule_bot_tick(1.5)
 
+    def _start_game_start_sequence(self):
+        self.cancel_countdown()
+        self._prepare_four_player_seats()
+        player_names = list(self.players.keys())
+        random.shuffle(player_names)
+        self.player_order = player_names
+        self.current_turn_index = 0
+        self.selected_starter = self.player_order[0] if self.player_order else None
+        self._countdown_task = asyncio.create_task(self._run_spin_and_start_countdown())
+
+    async def _run_spin_and_start_countdown(self):
+        try:
+            self.status = "SPINNING"
+            await self.broadcast_state()
+            await asyncio.sleep(SPIN_DURATION_SECONDS)
+
+            if not (len(self.players) > 0 and all(p.is_ready for p in self.players.values())):
+                self._clear_bots()
+                self.status = "WAITING"
+                self.countdown = 0
+                await self.broadcast_state()
+                return
+
+            self.status = "COUNTDOWN"
+            self.countdown = GAME_START_COUNTDOWN_SECONDS
+            await self.broadcast_state()
+
+            for i in range(GAME_START_COUNTDOWN_SECONDS, 0, -1):
+                await asyncio.sleep(1)
+                if not (len(self.players) > 0 and all(p.is_ready for p in self.players.values())):
+                    self._clear_bots()
+                    self.status = "WAITING"
+                    self.countdown = 0
+                    await self.broadcast_state()
+                    return
+                self.countdown = i - 1
+                await self.broadcast_state()
+
+            if self.status == "COUNTDOWN":
+                self.start_game()
+                await self.broadcast_state()
+        except asyncio.CancelledError:
+            pass
+
+    def _start_round_countdown(self, total_rounds: Optional[int] = None):
+        self.cancel_countdown()
+        target_total = int(total_rounds) if total_rounds else self.max_rounds
+        self._countdown_task = asyncio.create_task(self._run_next_round_countdown(target_total))
+
+    async def _run_next_round_countdown(self, target_total: int):
+        try:
+            self.status = "ROUND_COUNTDOWN"
+            self.countdown = NEXT_ROUND_COUNTDOWN_SECONDS
+            await self.broadcast_state()
+
+            for i in range(NEXT_ROUND_COUNTDOWN_SECONDS, 0, -1):
+                await asyncio.sleep(1)
+                if self.status != "ROUND_COUNTDOWN":
+                    return
+                if not all(p.is_ready for p in self.players.values()):
+                    self.status = "ROUND_END"
+                    self.countdown = 0
+                    await self.broadcast_state()
+                    return
+                self.countdown = i - 1
+                await self.broadcast_state()
+
+            if self.status == "ROUND_COUNTDOWN":
+                for p in self.players.values():
+                    p.is_ready = False
+                self.start_next_round(total_rounds=target_total)
+                await self.broadcast_state()
+        except asyncio.CancelledError:
+            pass
+
     def start_game(self):
         self.cancel_buy_window()
-        self.deck = Deck_of_Cards(jokers=True, number_of_Decks=get_decks_for_player_count(len(self.player_order)))
+        self.cancel_eval_window()
+        self.cancel_round_pause()
+        self.cancel_deal_phases()
+        self.cancel_countdown()
+
+        self.deck = None
         self.pile = []
         self.round_summary = None
+        self.round_winner = None
+        self.last_discard_by_player.clear()
+        self.discard_blocked_for_turn = False
+        self.current_turn_index = 0
+        self.minigame_scores = {}
+        self.minigame_winner = None
+        self.clean_deal_event = None
+        self.deal_meter_locked_event.clear()
+
         for username in self.player_order:
             player = self.players[username]
-            player.hand = [self.deck.cards.pop() for _ in range(CARDS_DEALT)]
-            player.sortHand(suit=False)
+            player.hand = []
             player.has_drawn = False
             player.has_laid_down = False
             player.laid_down_this_turn = False
+            player.clean_deal_applied_this_round = False
             player.buys_remaining = 3
             player.table = []
 
-        # Seed initial discard pile and open buy window for the first turn
-        self.pile.append(self.deck.cards.pop())
-        self.status = "PLAYING"
-        self.current_turn_index = 0
-        self.players[self.player_order[0]].has_drawn = False
-        self.open_eval_window(EVAL_WINDOW_SECONDS)
+        self._dealing_task = asyncio.create_task(self._run_dealing_and_minigame())
 
     def cancel_round_pause(self):
         self.round_pause_ends_at = 0.0
@@ -981,14 +1206,11 @@ class GameRoom:
             "expires_at": time.time() + duration,
         }
 
-    def _build_round_summary(self, out_player_name: str):
+    def _build_round_summary(self, out_player_name: str) -> List[Dict]:
         summary_rows = []
         for name, p in self.players.items():
             prev_score = p.score
-            if name == out_player_name:
-                round_pts = 0
-            else:
-                round_pts = sum(get_card_points(c) for c in p.hand)
+            round_pts = 0 if name == out_player_name else sum(get_card_points(c) for c in p.hand)
             new_score = prev_score + round_pts
 
             hist = list(self.score_history.get(name, []))
@@ -1003,10 +1225,9 @@ class GameRoom:
                 "_next_score": new_score,
                 "_next_history": hist,
             })
-
         return summary_rows
 
-    def _finalize_scores_and_open_scoreboard(self, summary_rows):
+    def _finalize_scores_and_open_scoreboard(self, summary_rows: List[Dict]):
         for row in summary_rows:
             name = row["name"]
             p = self.players.get(name)
@@ -1027,7 +1248,7 @@ class GameRoom:
         self._round_pause_task = None
         self.status = "ROUND_END"
 
-    async def _round_end_pause_countdown(self, duration: float, summary_rows):
+    async def _round_end_pause_countdown(self, duration: float, summary_rows: List[Dict]):
         try:
             await asyncio.sleep(duration)
             if self.status == "ROUND_OUT_PAUSE":
@@ -1046,13 +1267,8 @@ class GameRoom:
         self.round_summary = {
             "round_number": self.current_round,
             "winner": out_player_name,
-            "standings": [
-                {k: v for k, v in row.items() if not k.startswith("_")}
-                for row in summary_rows
-            ],
-            "score_history": {
-                k: list(v) for k, v in self.score_history.items()
-            },
+            "standings": [{k: v for k, v in row.items() if not k.startswith("_")} for row in summary_rows],
+            "score_history": {k: list(v) for k, v in self.score_history.items()},
         }
 
         if ROUND_END_PAUSE_SECONDS > 0:
@@ -1064,9 +1280,10 @@ class GameRoom:
         else:
             self._finalize_scores_and_open_scoreboard(summary_rows)
 
-    def start_next_round(self, total_rounds: int = TOTAL_ROUNDS):
+    def start_next_round(self, total_rounds: Optional[int] = None):
         self.cancel_buy_window()
-        if self.current_round >= total_rounds:
+        target_total = int(total_rounds) if total_rounds else self.max_rounds
+        if self.current_round >= target_total:
             self.status = "GAME_OVER"
             return
 
@@ -1075,26 +1292,37 @@ class GameRoom:
             self.player_order = self.player_order[1:] + self.player_order[:1]
         self.start_game()
 
-    def get_public_state(self, viewer_name: str):
-        current_turn_player = self.player_order[self.current_turn_index] if self.player_order else None
+    def get_public_state(self, viewer_name: str) -> Dict:
+        current_turn_player = self.current_turn_player()
         remaining_eval_sec = max(0.0, self.eval_window_ends_at - time.time()) if self.eval_window_open else 0.0
         remaining_buy_sec = max(0.0, self.buy_window_ends_at - time.time()) if self.buy_window_open else 0.0
-        
+
+        player_count = len(self.players)
+        cards_per_player = CARDS_DEALT
+        total_dealt_target = cards_per_player * player_count
+        total_deck_cards = get_decks_for_player_count(player_count) * 54
+
         players_data = {}
         for name, p in self.players.items():
             players_data[name] = {
-            "status": p.status,
-            "buys_remaining": p.buys_remaining,
-            "score": p.score,
-            "is_ready": True if p.is_bot else p.is_ready,
-            "is_bot": bool(p.is_bot or p.is_disconnected),
-            "is_disconnected": bool(p.is_disconnected),
-            "has_drawn": p.has_drawn,
-            "has_laid_down": p.has_laid_down,
-            "card_count": len(p.hand),
-            "hand": [c.returns() for c in p.hand] if name == viewer_name else [],
-            "table": list(p.table)
-        }
+                "status": p.status,
+                "buys_remaining": p.buys_remaining,
+                "score": p.score,
+                "is_ready": True if p.is_bot else p.is_ready,
+                "is_bot": bool(p.is_bot or p.is_disconnected),
+                "is_disconnected": bool(p.is_disconnected),
+                "has_drawn": p.has_drawn,
+                "has_laid_down": p.has_laid_down,
+                "card_count": len(p.hand),
+                "hand": [c.returns() for c in p.hand] if name == viewer_name else [],
+                "table": list(p.table),
+            }
+
+        recent_evt = (
+            self.recent_event
+            if (self.recent_event and time.time() < self.recent_event.get("expires_at", 0))
+            else None
+        )
 
         return {
             "status": self.status,
@@ -1106,22 +1334,46 @@ class GameRoom:
             "current_turn": current_turn_player,
             "pile_top": self.pile[-1].returns() if self.pile else None,
             "deck_count": len(self.deck.cards) if self.deck else 0,
+            "target_players": TARGET_PLAYERS,
             "players": players_data,
             "player_order": self.player_order,
             "bots_needed": self.bots_needed_for_four() if self.status == "WAITING" else 0,
-            "recent_event": self.recent_event if (self.recent_event and time.time() < self.recent_event.get("expires_at", 0)) else None,
+            "recent_event": recent_evt,
             "round_summary": self.round_summary,
             "round_winner": self.round_winner,
             "round_pause_remaining": round(max(0.0, self.round_pause_ends_at - time.time()), 1) if self.status == "ROUND_OUT_PAUSE" else 0.0,
             "eval_window": {
                 "open": self.eval_window_open,
-                "remaining_seconds": round(remaining_eval_sec, 1)
+                "remaining_seconds": round(remaining_eval_sec, 1),
             },
             "buy_window": {
                 "open": self.buy_window_open,
                 "remaining_seconds": round(remaining_buy_sec, 1),
-                "interested": list(self.buy_interested)
-            }
+                "interested": list(self.buy_interested),
+            },
+            "discard_blocked": self.discard_blocked_for_turn,
+            "dealing_ends_at": self.dealing_ends_at,
+            "minigame_ends_at": self.minigame_ends_at,
+            "minigame_scores": dict(self.minigame_scores),
+            "minigame_winner": self.minigame_winner,
+            "dealer": self.player_order[-1] if self.player_order else None,
+            "deal_seq": self.deal_seq,
+            "deal_minigame": {
+                "active": self.deal_minigame.get("active", False),
+                "dealing": self.deal_minigame.get("dealing", False),
+                "target_cards": total_dealt_target,
+                "cards_per_player": cards_per_player,
+                "total_deck_cards": total_deck_cards,
+                "seq": self.deal_seq,
+                "scores": dict(self.minigame_scores),
+                "winner": self.minigame_winner,
+                "clean_deal_event": self.clean_deal_event,
+            },
+            "timings": {
+                "spin_duration_seconds": SPIN_DURATION_SECONDS,
+                "game_start_countdown_seconds": GAME_START_COUNTDOWN_SECONDS,
+                "next_round_countdown_seconds": NEXT_ROUND_COUNTDOWN_SECONDS,
+            },
         }
 
     async def broadcast_state(self):
@@ -1133,20 +1385,19 @@ class GameRoom:
             if isinstance(obj, list):
                 return [sanitize(item) for item in obj]
             if hasattr(obj, "__dict__"):
-                return {k: sanitize(v) for k, v in obj.__dict__.items() if not k.startswith('_')}
+                return {k: sanitize(v) for k, v in obj.__dict__.items() if not k.startswith("_")}
             return obj
 
-        for name, websocket in self.connections.items():
-            state = self.get_public_state(name)
-            clean_state = sanitize(state)
+        for name, websocket in list(self.connections.items()):
+            clean_state = sanitize(self.get_public_state(name))
             try:
                 await websocket.send_text(json.dumps({
                     "type": "GAME_STATE",
-                    "state": clean_state
+                    "state": clean_state,
                 }))
             except Exception as e:
                 print(f"Error broadcasting to {name}: {e}")
-        
+
         if self.status in ("PLAYING", "ROUND_END"):
             self.schedule_bot_tick(1.5)
 
@@ -1172,6 +1423,8 @@ def rotate_to_new_lobby() -> GameRoom:
         old_room.cancel_buy_window()
         old_room.cancel_eval_window()
         old_room.cancel_round_pause()
+        old_room.cancel_deal_phases()
+        old_room.cancel_countdown()
         if old_room._bot_task and not old_room._bot_task.done():
             old_room._bot_task.cancel()
 
@@ -1182,13 +1435,20 @@ def rotate_to_new_lobby() -> GameRoom:
     return new_room
 
 
+async def _reject_ws(websocket: WebSocket, message: str, code: Optional[int] = None):
+    await websocket.accept()
+    await websocket.send_text(json.dumps({"type": "ERROR", "message": message}))
+    if code is not None:
+        await websocket.close(code=code)
+    else:
+        await websocket.close()
+
+
 @app.websocket("/ws/{room_id}/{username}")
 async def websocket_endpoint(websocket: WebSocket, room_id: str, username: str):
     username = (username or "").strip()
     if not username:
-        await websocket.accept()
-        await websocket.send_text(json.dumps({"type": "ERROR", "message": "Please enter a valid name."}))
-        await websocket.close()
+        await _reject_ws(websocket, "Please enter a valid name.")
         return
 
     room = get_or_create_active_room()
@@ -1198,21 +1458,17 @@ async def websocket_endpoint(websocket: WebSocket, room_id: str, username: str):
     room_key = room.room_id
 
     if room.status == "WAITING" and username in room.connections:
-        await websocket.accept()
-        await websocket.send_text(json.dumps({
-            "type": "ERROR",
-            "message": f'The name "{username}" is already in use in the lobby. Please choose another name.'
-        }))
-        await websocket.close(code=1008)
+        await _reject_ws(
+            websocket,
+            f'The name "{username}" is already in use in the lobby. Please choose another name.',
+            code=1008,
+        )
         return
 
     if room.status not in ("WAITING", "GAME_OVER") and username not in room.players:
-        await websocket.accept()
-        await websocket.send_text(json.dumps({"type": "ERROR", "message": "Game already in progress!"}))
-        await websocket.close()
+        await _reject_ws(websocket, "Game already in progress!")
         return
 
-    # Replace any existing connection for this username cleanly
     old_ws = room.connections.get(username)
     if old_ws is not None and old_ws is not websocket:
         try:
@@ -1221,12 +1477,7 @@ async def websocket_endpoint(websocket: WebSocket, room_id: str, username: str):
             pass
 
     if username in room.connections:
-        await websocket.accept()
-        await websocket.send_text(json.dumps({
-            "type": "ERROR",
-            "message": f'"{username}" is already connected to this table.'
-        }))
-        await websocket.close(code=1008)
+        await _reject_ws(websocket, f'"{username}" is already connected to this table.', code=1008)
         return
 
     await room.add_connection(username, websocket)
@@ -1241,8 +1492,7 @@ async def websocket_endpoint(websocket: WebSocket, room_id: str, username: str):
             return
         cleaned_up = True
 
-        is_current_socket = room.connections.get(username) is websocket
-        if is_current_socket:
+        if room.connections.get(username) is websocket:
             room.remove_connection(username)
             if room.status == "WAITING":
                 room.players.pop(username, None)
@@ -1250,12 +1500,14 @@ async def websocket_endpoint(websocket: WebSocket, room_id: str, username: str):
                     room.player_order.remove(username)
                 room.score_history.pop(username, None)
 
-        print(f"[LEAVE] user={username} (current_socket={is_current_socket}) -> status={room.status}, remaining_players={list(room.players.keys())}, conns={list(room.connections.keys())}")
+        print(f"[LEAVE] user={username} -> status={room.status}, remaining_players={list(room.players.keys())}")
 
         if not room.connections:
             room.cancel_buy_window()
             room.cancel_eval_window()
             room.cancel_round_pause()
+            room.cancel_deal_phases()
+            room.cancel_countdown()
             if room._bot_task and not room._bot_task.done():
                 room._bot_task.cancel()
             room.status = "WAITING"
@@ -1272,64 +1524,56 @@ async def websocket_endpoint(websocket: WebSocket, room_id: str, username: str):
             print(f"[ROOM CLOSED] {room_key} shut down and cleared.")
         else:
             await room.broadcast_state()
+
     try:
         while True:
             data = await websocket.receive_text()
             action = json.loads(data)
             action_type = action.get("actionType")
 
-            if action_type == "TOGGLE_READY" and room.status == "WAITING":
+            if action_type == "TOGGLE_READY" and room.status in ("WAITING", "SPINNING", "COUNTDOWN"):
                 player = room.players.get(username)
                 if player:
                     player.is_ready = not player.is_ready
                     all_ready = len(room.players) > 0 and all(p.is_ready for p in room.players.values())
 
-                    if all_ready:
-                        room._prepare_four_player_seats()
-                        player_names = list(room.players.keys())
-                        random.shuffle(player_names)
-                        room.player_order = player_names
-                        room.current_turn_index = 0
-                        room.selected_starter = room.player_order[0]
-
-                        room.status = "SPINNING"
+                    if all_ready and room.status == "WAITING":
+                        room._start_game_start_sequence()
+                    elif not all_ready and room.status in ("SPINNING", "COUNTDOWN"):
+                        room.cancel_countdown()
+                        room._clear_bots()
+                        room.status = "WAITING"
                         await room.broadcast_state()
-
-                        await asyncio.sleep(SPIN_DURATION_SECONDS)
-
-                        room.status = "COUNTDOWN"
-                        room.countdown = GAME_START_COUNTDOWN_SECONDS
+                    else:
                         await room.broadcast_state()
-
-                        for i in range(GAME_START_COUNTDOWN_SECONDS, 0, -1):
-                            await asyncio.sleep(1)
-                            if not all(p.is_ready for p in room.players.values()):
-                                for b_name in [n for n, p in list(room.players.items()) if p.is_bot]:
-                                    room.players.pop(b_name, None)
-                                    if b_name in room.player_order:
-                                        room.player_order.remove(b_name)
-                                room.status = "WAITING"
-                                room.countdown = 0
-                                await room.broadcast_state()
-                                break
-                            room.countdown = i - 1
-                            await room.broadcast_state()
-                        else:
-                            if room.status == "COUNTDOWN":
-                                room.start_game()
-
-                    await room.broadcast_state()
 
             elif action_type == "START_GAME" and room.status == "WAITING":
                 if len(room.players) > 0:
+                    room._prepare_four_player_seats()
                     room.start_game()
                     await room.broadcast_state()
 
             elif action_type == "REORDER_HAND":
                 if username in room.players:
+                    player = room.players[username]
                     raw_hand = action.get("hand", [])
-                    room.players[username].hand = [Card(c.get("value"), c.get("suit")) if isinstance(c, dict) else c for c in raw_hand]
-                    await room.broadcast_state()
+                    if isinstance(raw_hand, list) and len(raw_hand) == len(player.hand):
+                        remaining = list(player.hand)
+                        reordered: List[Card] = []
+                        valid_reorder = True
+                        for rc in raw_hand:
+                            c_val, c_suit = _extract_card_spec(rc)
+                            match_idx = next(
+                                (i for i, hc in enumerate(remaining) if hc.value == c_val and hc.suit == c_suit),
+                                None,
+                            )
+                            if match_idx is None:
+                                valid_reorder = False
+                                break
+                            reordered.append(remaining.pop(match_idx))
+                        if valid_reorder and len(reordered) == len(player.hand):
+                            player.hand = reordered
+                            await room.broadcast_state()
 
             elif action_type == "TOGGLE_BUY_INTEREST":
                 if room.status == "PLAYING" and room.buy_window_open and username in room.players:
@@ -1342,65 +1586,103 @@ async def websocket_endpoint(websocket: WebSocket, room_id: str, username: str):
                         await room.broadcast_state()
 
             elif action_type == "DRAW_FROM_DECK":
-                if room.status == "PLAYING" and room.player_order[room.current_turn_index] == username:
-                    if room.buy_window_open:
-                        await websocket.send_json({
-                            "type": "ERROR",
-                            "message": "Buy window is open! Wait for it to finish or pick up the discard."
-                        })
-                        continue
-
-                    player = room.players[username]
-                    if not player.has_drawn:
-                        if room.draw_single_deck_card(player):
-                            player.has_drawn = True
-                            await room.broadcast_state()
-
-            elif action_type == "DRAW_FROM_PILE":
-                if room.status == "PLAYING" and room.player_order[room.current_turn_index] == username:
+                if room.status == "PLAYING" and room.current_turn_player() == username:
                     if room.eval_window_open:
                         await websocket.send_json({
                             "type": "ERROR",
-                            "message": "Evaluating hands! Wait for the buy window to open before picking up from the pile."
+                            "message": "Evaluating hands! Wait for the evaluation window to finish before drawing.",
+                        })
+                        continue
+                    if room.buy_window_open:
+                        await websocket.send_json({
+                            "type": "ERROR",
+                            "message": "Buy window is open! Wait for it to finish or pick up the discard.",
+                        })
+                        continue
+
+                    player = room.players[username]
+                    if not player.has_drawn and room.draw_single_deck_card(player):
+                        player.has_drawn = True
+                        await room.broadcast_state()
+
+            elif action_type == "DRAW_FROM_PILE":
+                if room.status == "PLAYING" and room.current_turn_player() == username:
+                    if room.eval_window_open:
+                        await websocket.send_json({
+                            "type": "ERROR",
+                            "message": "Evaluating hands! Wait for the buy window to open before picking up from the pile.",
+                        })
+                        continue
+                    if room.discard_blocked_for_turn:
+                        await websocket.send_json({
+                            "type": "ERROR",
+                            "message": "Discard pile is locked this turn after a buy! Draw from the deck instead.",
                         })
                         continue
                     player = room.players[username]
-                    if not player.has_drawn:
-                        if room.pile:
-                            # Free pickup by active player immediately cancels any open buy window
-                            room.cancel_buy_window()
-                            card = room.pile.pop()
-                            player.hand.append(card)
-                            player.has_drawn = True
-                            await room.broadcast_state()
+                    if not player.has_drawn and room.pile:
+                        room.cancel_buy_window()
+                        player.hand.append(room.pile.pop())
+                        player.has_drawn = True
+                        await room.broadcast_state()
 
             elif action_type == "DISCARD":
                 card_index = action.get("cardIndex")
-                if room.status == "PLAYING" and room.player_order[room.current_turn_index] == username:
+                if room.status == "PLAYING" and room.current_turn_player() == username:
                     player = room.players[username]
-                    if player.has_drawn:
-                        if 0 <= card_index < len(player.hand):
-                            discarded = player.hand.pop(card_index)
-                            room.pile.append(discarded)
-                            room.last_discard_by_player[username] = (discarded.value, discarded.suit)
-                            player.has_drawn = False
+                    if player.has_drawn and isinstance(card_index, int) and 0 <= card_index < len(player.hand):
+                        discarded = player.hand.pop(card_index)
+                        room._complete_turn_after_discard(username, player, discarded)
+                        await room.broadcast_state()
 
-                            if len(player.hand) == 0:
-                                if player.laid_down_this_turn:
-                                    room.record_table_event(username, "DOWN_AND_OUT", duration=ROUND_END_PAUSE_SECONDS)
-                                room.finish_round(username)
-                                await room.broadcast_state()
-                                continue
+            elif action_type == "MINIGAME_SCORE":
+                if room.status == "MINIGAME" and username in room.players:
+                    delta = action.get("delta", 1)
+                    if isinstance(delta, (int, float)) and delta > 0:
+                        room.minigame_scores[username] = room.minigame_scores.get(username, 0) + int(delta)
+                        await room.broadcast_state()
 
-                            room.current_turn_index = (room.current_turn_index + 1) % len(room.player_order)
-                            next_player_name = room.player_order[room.current_turn_index]
-                            room.players[next_player_name].has_drawn = False
-                            room.players[next_player_name].laid_down_this_turn = False
-                            room.open_buy_window()
-                            await room.broadcast_state()
+            elif action_type == "LOCK_DEAL_METER":
+                if room.status in ("MINIGAME", "DEALING") and username in room.players:
+                    stopped_val = action.get("stoppedValue")
+                    if isinstance(stopped_val, (int, float)):
+                        stopped_int = int(round(stopped_val))
+                        total_dealt_target = CARDS_DEALT * max(1, len(room.players))
+                        hit_target = (stopped_int == total_dealt_target)
+
+                        room.minigame_scores[username] = CLEAN_DEAL_BONUS if hit_target else 0
+                        room.deal_minigame_stopped_value = stopped_int
+                        room.deal_minigame_clean_hit = hit_target
+                        room.deal_minigame_actor = username
+                        room.deal_minigame["scores"] = dict(room.minigame_scores)
+
+                        if hit_target:
+                            room.minigame_winner = username
+                            room.deal_minigame["winner"] = username
+                            room.clean_deal_event = {
+                                "seq": room.deal_seq,
+                                "player": username,
+                                "target": total_dealt_target,
+                                "stopped_value": stopped_int,
+                                "bonus": CLEAN_DEAL_BONUS,
+                            }
+                            room.deal_minigame["clean_deal_event"] = room.clean_deal_event
+                            player = room.players[username]
+                            if not getattr(player, "clean_deal_applied_this_round", False):
+                                player.clean_deal_applied_this_round = True
+                                player.score += CLEAN_DEAL_BONUS
+                                room.score_history.setdefault(username, []).append(CLEAN_DEAL_BONUS)
+
+                        print(
+                            f"[LOCK_DEAL_METER RESULT] user={username} guess={stopped_int} target={total_dealt_target} winner={room.minigame_winner}",
+                            flush=True,
+                        )
+
+                        await room.broadcast_state()
+                        room.deal_meter_locked_event.set()
 
             elif action_type == "SUBMIT_LAYDOWN":
-                if room.status == "PLAYING" and room.player_order[room.current_turn_index] == username:
+                if room.status == "PLAYING" and room.current_turn_player() == username:
                     player = room.players[username]
                     contract_payload = action.get("contract", {})
                     required_melds = room.round_contracts.get(room.current_round, [])
@@ -1408,11 +1690,10 @@ async def websocket_endpoint(websocket: WebSocket, room_id: str, username: str):
                     if not isinstance(contract_payload, dict) or len(contract_payload) != len(required_melds):
                         await websocket.send_json({
                             "type": "ERROR",
-                            "message": f"Round {room.current_round} requires {len(required_melds)} meld(s)."
+                            "message": f"Round {room.current_round} requires {len(required_melds)} meld(s).",
                         })
                         continue
 
-                    # Sort payload keys numerically ("0", "1", ...) so meld slots align cleanly
                     try:
                         sorted_keys = sorted(contract_payload.keys(), key=lambda k: int(k))
                     except (ValueError, TypeError):
@@ -1447,13 +1728,11 @@ async def websocket_endpoint(websocket: WebSocket, room_id: str, username: str):
 
                         cards = []
                         for rc in raw_cards:
-                            c_val = rc.get("value") if isinstance(rc, dict) else getattr(rc, "value", None)
-                            c_suit = rc.get("suit") if isinstance(rc, dict) else getattr(rc, "suit", None)
-                            matched_idx = None
-                            for h_i, hc in enumerate(temp_hand):
-                                if hc.value == c_val and hc.suit == c_suit:
-                                    matched_idx = h_i
-                                    break
+                            c_val, c_suit = _extract_card_spec(rc)
+                            matched_idx = next(
+                                (i for i, hc in enumerate(temp_hand) if hc.value == c_val and hc.suit == c_suit),
+                                None,
+                            )
                             if matched_idx is None:
                                 is_valid = False
                                 error_msg = "One or more selected cards are not in your hand."
@@ -1472,19 +1751,13 @@ async def websocket_endpoint(websocket: WebSocket, room_id: str, username: str):
                             error_msg = f"Run {idx + 1} is not a valid run."
                             break
 
-                        wild_placement = meld_data.get("wild_placement", "high")
-                        wild_placements = meld_data.get("wild_placements")
                         sorted_cards = MeldValidator.sort_meld(
                             cards,
                             meld_type,
-                            wild_placement=wild_placement,
-                            wild_placements=wild_placements
+                            wild_placement=meld_data.get("wild_placement", "high"),
+                            wild_placements=meld_data.get("wild_placements"),
                         )
-
-                        parsed_melds.append({
-                            "type": meld_type,
-                            "cards": sorted_cards
-                        })
+                        parsed_melds.append({"type": meld_type, "cards": sorted_cards})
 
                     if is_valid:
                         player.hand = temp_hand
@@ -1495,9 +1768,9 @@ async def websocket_endpoint(websocket: WebSocket, room_id: str, username: str):
                         if len(player.hand) == 0:
                             if player.laid_down_this_turn:
                                 room.record_table_event(username, "DOWN_AND_OUT", duration=ROUND_END_PAUSE_SECONDS)
+                            else:
+                                room.record_table_event(username, "OUT", duration=ROUND_END_PAUSE_SECONDS)
                             room.finish_round(username)
-                            await room.broadcast_state()
-                            continue
 
                         await room.broadcast_state()
                     else:
@@ -1508,12 +1781,7 @@ async def websocket_endpoint(websocket: WebSocket, room_id: str, username: str):
                 if not player or room.status != "PLAYING":
                     continue
 
-                current_turn_player = (
-                    room.player_order[room.current_turn_index]
-                    if room.player_order
-                    else None
-                )
-                if current_turn_player != username:
+                if room.current_turn_player() != username:
                     await websocket.send_json({"type": "ERROR", "message": "It is not your turn!"})
                     continue
 
@@ -1530,7 +1798,12 @@ async def websocket_endpoint(websocket: WebSocket, room_id: str, username: str):
                 raw_cards = action.get("cards", [])
 
                 target_player = room.players.get(target_player_name)
-                if not target_player or meld_index is None or meld_index < 0 or meld_index >= len(target_player.table):
+                if (
+                    not target_player
+                    or not isinstance(meld_index, int)
+                    or meld_index < 0
+                    or meld_index >= len(target_player.table)
+                ):
                     await websocket.send_json({"type": "ERROR", "message": "Invalid target meld selected."})
                     continue
 
@@ -1538,24 +1811,10 @@ async def websocket_endpoint(websocket: WebSocket, room_id: str, username: str):
                     await websocket.send_json({"type": "ERROR", "message": "No cards selected to play."})
                     continue
 
-                cards_to_play = []
-                temp_hand = list(player.hand)
-                missing_card = False
-
-                for rc in raw_cards:
-                    c_val = rc.get("value") if isinstance(rc, dict) else getattr(rc, "value", None)
-                    c_suit = rc.get("suit") if isinstance(rc, dict) else getattr(rc, "suit", None)
-                    matched_idx = None
-                    for i, hc in enumerate(temp_hand):
-                        if hc.value == c_val and hc.suit == c_suit:
-                            matched_idx = i
-                            break
-                    if matched_idx is None:
-                        missing_card = True
-                        break
-                    cards_to_play.append(temp_hand.pop(matched_idx))
-
-                if missing_card:
+                saved_hand = list(player.hand)
+                cards_to_play = room._take_matching_cards_from_hand(player, raw_cards)
+                if cards_to_play is None:
+                    player.hand = saved_hand
                     await websocket.send_json({"type": "ERROR", "message": "Selected cards are not in your hand."})
                     continue
 
@@ -1563,26 +1822,25 @@ async def websocket_endpoint(websocket: WebSocket, room_id: str, username: str):
                 meld_type = target_meld["type"]
                 combined_cards = list(target_meld["cards"]) + cards_to_play
 
-                is_valid_play = False
-                if meld_type == "Set":
-                    is_valid_play = MeldValidator.validate_set(combined_cards, allow_wild_majority=True)
-                elif meld_type == "Run":
-                    is_valid_play = MeldValidator.validate_run(combined_cards, allow_wild_majority=True)
+                is_valid_play = (
+                    MeldValidator.validate_set(combined_cards, allow_wild_majority=True)
+                    if meld_type == "Set"
+                    else MeldValidator.validate_run(combined_cards, allow_wild_majority=True)
+                )
 
                 if not is_valid_play:
+                    player.hand = saved_hand
                     await websocket.send_json({
                         "type": "ERROR",
-                        "message": f"Invalid addition to {target_player_name}'s {meld_type}!"
+                        "message": f"Invalid addition to {target_player_name}'s {meld_type}!",
                     })
                     continue
 
                 reclaimed_wilds = MeldValidator.extract_reclaimed_wilds(
                     existing_cards=target_meld["cards"],
                     played_cards=cards_to_play,
-                    meld_type=meld_type
+                    meld_type=meld_type,
                 )
-
-                player.hand = temp_hand
 
                 updated_cards = list(target_meld["cards"]) + cards_to_play
                 for w_card in reclaimed_wilds:
@@ -1600,35 +1858,34 @@ async def websocket_endpoint(websocket: WebSocket, room_id: str, username: str):
                     updated_cards,
                     meld_type,
                     wild_placement=action.get("wild_placement", "high"),
-                    wild_placements=action.get("wild_placements")
+                    wild_placements=action.get("wild_placements"),
                 )
 
                 if len(player.hand) == 0:
                     if player.laid_down_this_turn:
                         room.record_table_event(username, "DOWN_AND_OUT", duration=ROUND_END_PAUSE_SECONDS)
+                    else:
+                        room.record_table_event(username, "OUT", duration=ROUND_END_PAUSE_SECONDS)
                     room.finish_round(username)
 
                 await room.broadcast_state()
 
             elif action_type == "NEW_GAME":
                 if room.status in ("GAME_OVER", "ROUND_END", "WAITING"):
-                    if room.room_id == current_active_room_id:
-                        new_room = rotate_to_new_lobby()
-                    else:
-                        new_room = get_or_create_active_room()
+                    new_room = rotate_to_new_lobby() if room.room_id == current_active_room_id else get_or_create_active_room()
                     await websocket.send_text(json.dumps({
                         "type": "NEW_LOBBY_READY",
-                        "roomId": new_room.room_id
+                        "roomId": new_room.room_id,
                     }))
                 else:
                     await websocket.send_text(json.dumps({
                         "type": "ERROR",
-                        "message": "A game is currently in progress."
+                        "message": "A game is currently in progress.",
                     }))
 
             elif action_type == "NEXT_ROUND":
                 total_rounds = action.get("totalRounds")
-                if room.status == "ROUND_END":
+                if room.status in ("ROUND_END", "ROUND_COUNTDOWN"):
                     player = room.players.get(username)
                     if player:
                         player.is_ready = not player.is_ready
@@ -1637,28 +1894,14 @@ async def websocket_endpoint(websocket: WebSocket, room_id: str, username: str):
                                 p.is_ready = True
                         all_ready = len(room.players) > 0 and all(p.is_ready for p in room.players.values())
 
-                        if all_ready:
-                            next_round_num = room.current_round + 1
-                            room.status = "ROUND_COUNTDOWN"
-                            room.countdown = NEXT_ROUND_COUNTDOWN_SECONDS
+                        if all_ready and room.status == "ROUND_END":
+                            room._start_round_countdown(total_rounds=total_rounds)
+                        elif not all_ready and room.status == "ROUND_COUNTDOWN":
+                            room.cancel_countdown()
+                            room.status = "ROUND_END"
                             await room.broadcast_state()
-
-                            for i in range(NEXT_ROUND_COUNTDOWN_SECONDS, 0, -1):
-                                await asyncio.sleep(1)
-                                if not all(p.is_ready for p in room.players.values()):
-                                    room.status = "ROUND_END"
-                                    room.countdown = 0
-                                    await room.broadcast_state()
-                                    break
-                                room.countdown = i - 1
-                                await room.broadcast_state()
-                            else:
-                                if room.status == "ROUND_COUNTDOWN":
-                                    for p in room.players.values():
-                                        p.is_ready = False
-                                    room.start_next_round(total_rounds=total_rounds)
-
-                        await room.broadcast_state()
+                        else:
+                            await room.broadcast_state()
 
     except WebSocketDisconnect:
         pass

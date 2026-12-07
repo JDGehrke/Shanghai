@@ -89,14 +89,7 @@
         .seat-bot-right  { grid-area: bot-right; justify-self: end; align-self: end; }
 
         /* Opponent Seat Pod: Pill Badge + Attached Melds Directly on Felt */
-        .opponent-pod {
-            display: flex;
-            flex-direction: column;
-            align-items: flex-start;
-            gap: 8px;
-            max-width: 320px;
-            transition: transform 0.2s ease;
-        }
+        
         .seat-top-right .opponent-pod,
         .seat-mid-right .opponent-pod,
         .seat-bot-right .opponent-pod {
@@ -252,7 +245,7 @@
             text-transform: uppercase;
             letter-spacing: 3px;
             line-height: 1.02;
-            color: #4b6d61;
+            color: #338877;
             text-shadow: 0 1px 0 rgba(255, 255, 255, 0.08), 0 -1px 1px rgba(0, 0, 0, 0.45);
         }
 
@@ -261,7 +254,7 @@
             font-weight: 800;
             letter-spacing: 0.8px;
             line-height: 1.12;
-            color: #4b6d61;
+            color: #338877;
             text-shadow: 0 1px 0 rgba(255, 255, 255, 0.07), 0 -1px 1px rgba(0, 0, 0, 0.42);
             margin-top: 2px;
         }
@@ -488,19 +481,20 @@
         }
         .hand-group-cards-row .playing-card {
             z-index: 2;
+            will-change: transform;
+            transition: transform 0.14s ease-out, box-shadow 0.15s ease, border-color 0.15s ease;
         }
+
         .hand-group-cards-row .playing-card.selected {
-            z-index: 5;
-        }
-        .hand-group-cards-row .playing-card:hover {
-            z-index: 9;
             transform: translateY(-8px);
-            margin-right: 6px;
         }
+
+        .hand-group-cards-row .playing-card:hover {
+            transform: translateY(-6px);
+        }
+
         .hand-group-cards-row .playing-card.selected:hover {
-            z-index: 10;
             transform: translateY(-10px);
-            margin-right: 6px;
         }
 
         .hand-group-cluster.dragging-group {
@@ -728,7 +722,6 @@
             font-size: 13px;
         }
 
-        .hand-group-cards-row .playing-card:hover { transform: translateY(-8px); }
         .playing-card.selected {
             border: 3px solid #3498db !important;
             transform: translateY(-10px);
@@ -785,8 +778,118 @@
             box-shadow: 0 0 18px rgba(231, 76, 60, 0.65);
             transform: scale(1.04);
         }
+        #discard-pile.discard-locked {
+            opacity: 0.45;
+            pointer-events: none;
+            cursor: not-allowed;
+        }
+        #discard-pile.discard-locked .playing-card,
+        #discard-pile.discard-locked .card.empty-slot {
+            filter: grayscale(85%) brightness(0.75);
+            cursor: not-allowed;
+            box-shadow: none;
+        }
 
         /* END OF HAND STAMPS */
+
+        .out-stamp.stamp-clean-deal {
+            color: #2ecc71;
+            border-color: #2ecc71;
+            background: rgba(8, 32, 20, 0.9);
+            box-shadow: 0 6px 22px rgba(0, 0, 0, 0.65), inset 0 0 12px rgba(46, 204, 113, 0.45);
+            letter-spacing: 2px;
+        }
+        .out-stamp.stamp-clean-deal::after {
+            border-color: rgba(46, 204, 113, 0.75);
+        }
+
+        #deal-meter-panel {
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            gap: 10px;
+            background: rgba(9, 28, 21, 0.92);
+            border: 2px solid #f1c40f;
+            border-radius: 12px;
+            padding: 14px 18px;
+            min-width: 320px;
+            max-width: 440px;
+            box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+            position: relative;
+            z-index: 20;
+        }
+        .deal-hidden {
+            visibility: hidden;
+            opacity: 0;
+            pointer-events: none;
+        }
+        .deal-meter-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            width: 100%;
+            font-size: 13px;
+            font-weight: 800;
+            color: #f1c40f;
+        }
+        .deal-meter-body {
+            display: flex;
+            align-items: center;
+            gap: 14px;
+            width: 100%;
+        }
+        .deal-stack-visual {
+            position: relative;
+            width: 48px;
+            height: 68px;
+            flex-shrink: 0;
+        }
+        .deal-stack-layer {
+            position: absolute;
+            inset: 0;
+            border-radius: 6px;
+            background: linear-gradient(145deg, #28689c 0%, #163b5c 100%);
+            border: 1.5px solid rgba(255, 255, 255, 0.8);
+            box-shadow: -2px 3px 6px rgba(0, 0, 0, 0.45);
+        }
+        .deal-meter-track-wrap {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+        .deal-meter-track {
+            position: relative;
+            height: 22px;
+            border-radius: 999px;
+            background: rgba(255, 255, 255, 0.12);
+            border: 1px solid rgba(255, 255, 255, 0.25);
+            overflow: visible;
+        }
+        .deal-meter-target-tick {
+            position: absolute;
+            top: -4px;
+            bottom: -4px;
+            width: 6px;
+            margin-left: -3px;
+            background: #2ecc71;
+            border-radius: 3px;
+            box-shadow: 0 0 10px rgba(46, 204, 113, 0.9);
+            z-index: 2;
+        }
+        .deal-meter-needle {
+            position: absolute;
+            top: -6px;
+            bottom: -6px;
+            width: 5px;
+            margin-left: -2.5px;
+            background: #f1c40f;
+            border-radius: 999px;
+            box-shadow: 0 0 12px rgba(241, 196, 15, 0.95);
+            z-index: 3;
+        }
+
+
         .player-pill {
             position: relative;
         }
@@ -905,7 +1008,7 @@
     <!-- Login / Setup -->
     <div id="setup">
         <h1 style="margin-top:0; color:#f1c40f;">Shanghai Rummy</h1>
-        <p style="color:#ccc;">Enter your name to join the family table</p>
+        <p style="color:#ccc;">Enter your name to join the Family Table</p>
         <input type="text" id="username" placeholder="Your Name" maxlength="25">
         <button onclick="connect()">Join Game</button>
     </div>
@@ -915,7 +1018,7 @@
         <!-- Lobby / Waiting Screen Box -->
         <div id="lobby-container" style="display:none; text-align:center; margin: auto; background: rgba(0,0,0,0.4); padding: 30px; border-radius: 12px; max-width: 500px; width: 100%; box-shadow: 0 8px 20px rgba(0,0,0,0.4);">
             <h2 style="color:#f1c40f; margin-top:0;">Game Lobby</h2>
-            <p id="lobby-subtitle" style="color:#ccc;">Click Ready when you are set to play</p>
+            <p id="lobby-subtitle" style="color:#ccc;"></p>
             
             <div id="lobby-player-list" style="display: flex; flex-direction: column; gap: 8px; margin: 20px 0;"></div>
             
@@ -952,6 +1055,31 @@
                 <!-- Center Focal Point: Felt Round Title + Unboxed Piles + Turn Pill -->
                 <div class="center-core">
                     <div id="round-title"></div>
+
+                    <div id="deal-meter-panel">
+                        <div class="deal-meter-header">
+                            <span id="deal-meter-title">DEAL METER</span>
+                            <span id="deal-meter-target-label" style="color:#2ecc71;">Target: 0 cards</span>
+                        </div>
+                        <div class="deal-meter-body">
+                            <div class="deal-stack-visual" aria-hidden="true">
+                                <div class="deal-stack-layer" style="transform: translate(0, 0);"></div>
+                                <div class="deal-stack-layer" style="transform: translate(-3px, -3px);"></div>
+                                <div class="deal-stack-layer" style="transform: translate(-6px, -6px);"></div>
+                            </div>
+                            <div class="deal-meter-track-wrap">
+                                <div class="deal-meter-track" id="deal-meter-track">
+                                    <div class="deal-meter-target-tick" id="deal-meter-target-tick"></div>
+                                    <div class="deal-meter-needle" id="deal-meter-needle" style="left: 0%;"></div>
+                                </div>
+                                <div style="display:flex; justify-content:space-between; font-size:12px; color:#e8f3ef;">
+                                    <span id="deal-meter-live-readout">Count: 0</span>
+                                    <span id="deal-meter-hint" style="color:#f1c40f; font-weight:700;"></span>
+                                </div>
+                            </div>
+                        </div>
+                        <button id="deal-meter-stop-btn" type="button" style="width:100%; padding:8px 14px; font-size:14px;">Deal!</button>
+                    </div>
 
                     <div class="piles">
                         <div class="pile-slot">
@@ -1018,9 +1146,12 @@
 
     <!-- Wild Placement Splitter Modal -->
     <div id="wild-placement-modal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.82); z-index:1100; justify-content:center; align-items:center;">
-        <div style="background:#1e272e; padding:24px; border-radius:12px; border:2px solid #f1c40f; max-width:440px; width:90%; text-align:center; box-shadow:0 8px 32px rgba(0,0,0,0.75);">
+        <div style="background:#1e272e; padding:24px; border-radius:12px; border:2px solid #f1c40f; max-width:520px; width:92%; text-align:center; box-shadow:0 8px 32px rgba(0,0,0,0.75);">
             <h3 style="color:#f1c40f; margin-top:0; margin-bottom:8px;">Place Extra Wilds</h3>
-            <p id="wild-placement-msg" style="color:#ddd; margin-bottom:16px; font-size:14px;"></p>
+            <p id="wild-placement-msg" style="color:#ddd; margin-bottom:12px; font-size:14px;"></p>
+
+            <!-- Live Visual Run Preview -->
+            <div id="wild-run-preview" style="display:flex; justify-content:center; align-items:center; min-height:92px; padding:10px 12px; margin-bottom:14px; background:rgba(14, 43, 29, 0.85); border:1.5px solid rgba(46, 204, 113, 0.35); border-radius:10px; overflow-x:auto;"></div>
 
             <!-- Live Allocation Readout -->
             <div style="display:flex; justify-content:space-around; align-items:center; background:rgba(255,255,255,0.06); padding:12px; border-radius:8px; margin-bottom:16px; border:1px solid rgba(255,255,255,0.12);">
