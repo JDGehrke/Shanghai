@@ -29,11 +29,12 @@ ROUND_END_PAUSE_SECONDS = 3
 ROUND_CONTRACTS = {
     1: [{"type": "Set", "size": 3}, {"type": "Set", "size": 3}],
     2: [{"type": "Set", "size": 3}, {"type": "Run", "size": 4}],
+    3: [{"type": "Run", "size": 4}, {"type": "Run", "size": 4}],
 }
 TOTAL_ROUNDS = len(ROUND_CONTRACTS)
 
 # BOT VARIABLES
-TARGET_PLAYERS = 4
+TARGET_PLAYERS = 2
 BOT_NAME_POOL = ["Thor", "Odin", "Freya"]
 
 # =============================================================================
@@ -131,9 +132,22 @@ class MeldValidator:
     }
 
     @classmethod
-    def validate_set(cls, cards: List[Card], allow_wild_majority: bool = False) -> bool:
+    def validate_set(
+        cls,
+        cards: List[Card],
+        allow_wild_majority: bool = False,
+        existing_cards: Optional[List[Card]] = None,
+    ) -> bool:
         if not cards:
             return False
+
+        if existing_cards is not None:
+            existing_naturals = [c for c in existing_cards if not c.is_wild()]
+            added_start_idx = len(existing_cards)
+            added_naturals = [c for c in cards[added_start_idx:] if not c.is_wild()]
+            if not existing_naturals and added_naturals:
+                return False
+
         wilds = [c for c in cards if c.is_wild()]
         non_wilds = [c for c in cards if not c.is_wild()]
 
@@ -923,7 +937,7 @@ class GameRoom:
                     existing = list(meld.get("cards", []))
                     combined = existing + [card]
                     valid = (
-                        MeldValidator.validate_set(combined, allow_wild_majority=True)
+                        MeldValidator.validate_set(combined,allow_wild_majority=True,existing_cards=existing,)
                         if meld_type == "Set"
                         else MeldValidator.validate_run(combined, allow_wild_majority=True)
                     )
@@ -1673,11 +1687,6 @@ async def websocket_endpoint(websocket: WebSocket, room_id: str, username: str):
                                 player.score += CLEAN_DEAL_BONUS
                                 room.score_history.setdefault(username, []).append(CLEAN_DEAL_BONUS)
 
-                        print(
-                            f"[LOCK_DEAL_METER RESULT] user={username} guess={stopped_int} target={total_dealt_target} winner={room.minigame_winner}",
-                            flush=True,
-                        )
-
                         await room.broadcast_state()
                         room.deal_meter_locked_event.set()
 
@@ -1823,7 +1832,7 @@ async def websocket_endpoint(websocket: WebSocket, room_id: str, username: str):
                 combined_cards = list(target_meld["cards"]) + cards_to_play
 
                 is_valid_play = (
-                    MeldValidator.validate_set(combined_cards, allow_wild_majority=True)
+                    MeldValidator.validate_set(combined_cards,allow_wild_majority=True,existing_cards=target_meld["cards"])
                     if meld_type == "Set"
                     else MeldValidator.validate_run(combined_cards, allow_wild_majority=True)
                 )

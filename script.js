@@ -38,10 +38,319 @@ let evalWindowOpenedForDeal = false;
 let revealedDealSeq = null;
 let visibleGroupsWithOrigIdx = [];
 
+/* Card Back Section */
+const CARD_BACK_STORAGE_KEY = "cardBackTheme";
+let preserveCardBackOnNextConnect = false;
+
+function resetCardBackToFirst() {
+    const themes = window.CARD_BACK_THEMES || [];
+    if (!themes.length) return;
+    const firstSlug = themes[0].slug;
+    applyCardBackTheme(firstSlug);
+    const lobbySelect = document.getElementById("lobbyCardBackSelect");
+    if (lobbySelect) {
+        lobbySelect.value = firstSlug;
+    }
+}
+
+function formatCardBackLabel(theme) {
+  if (theme.label) return theme.label;
+  return theme.slug
+    .split("-")
+    .map(w => w.charAt(0).toUpperCase() + w.slice(1))
+    .join(" ");
+}
+
+function injectCardBackStyles(themes = window.CARD_BACK_THEMES || []) {
+  let styleEl = document.getElementById("card-back-theme-styles");
+  if (!styleEl) {
+    styleEl = document.createElement("style");
+    styleEl.id = "card-back-theme-styles";
+    document.head.appendChild(styleEl);
+  }
+
+  styleEl.textContent = themes.map((t, idx) => {
+    const selector = idx === 0
+      ? `:root, body[data-card-back="${t.slug}"]`
+      : `body[data-card-back="${t.slug}"]`;
+
+    return `
+      ${selector} {
+        --card-back-bg: ${t.bg};
+        --card-back-bg-size: ${t.bgSize || "auto"};
+        --card-back-bg-pos: ${t.bgPos || "0 0"};
+        --card-back-border: ${t.border};
+        --card-back-accent: ${t.accent};
+        --card-back-text: ${t.text};
+      }
+    `;
+  }).join("\n");
+}
+
+function applyCardBackTheme(slug) {
+  const themes = window.CARD_BACK_THEMES || [];
+  if (!themes.length) return;
+
+  const matched = themes.find(t => t.slug === slug) || themes[0];
+  document.body.dataset.cardBack = matched.slug;
+  try {
+    localStorage.setItem(CARD_BACK_STORAGE_KEY, matched.slug);
+  } catch (_) {}
+
+  document.querySelectorAll("[data-card-back-option]").forEach(el => {
+    const isSelected = el.dataset.cardBackOption === matched.slug;
+    el.classList.toggle("active", isSelected);
+    el.setAttribute("aria-pressed", String(isSelected));
+  });
+
+  document.querySelectorAll("select[data-card-back-select], #cardBackList, #lobbyCardBackSelect").forEach(selectEl => {
+    if (selectEl.tagName === "SELECT" && selectEl.value !== matched.slug) {
+      selectEl.value = matched.slug;
+    }
+  });
+}
+
+function renderCardBackList(container) {
+    const themes = window.CARD_BACK_THEMES || [];
+    injectCardBackStyles(themes);
+    if (!container) return;
+
+    const savedSlug = (() => {
+        try {
+            return localStorage.getItem(CARD_BACK_STORAGE_KEY);
+        } catch (_) {
+            return null;
+        }
+    })();
+
+    const initialSlug = preserveCardBackOnNextConnect
+        ? ((savedSlug && themes.some(t => t.slug === savedSlug) && savedSlug) ||
+           document.body.dataset.cardBack ||
+           (themes[0] && themes[0].slug))
+        : (themes[0] && themes[0].slug);
+
+    if (container.tagName === "SELECT") {
+        container.dataset.cardBackSelect = "true";
+        container.innerHTML = "";
+
+        themes.forEach(theme => {
+            const opt = document.createElement("option");
+            opt.value = theme.slug;
+            opt.textContent = formatCardBackLabel(theme);
+            container.appendChild(opt);
+        });
+
+        container.addEventListener("change", () => applyCardBackTheme(container.value));
+    } else {
+        container.innerHTML = "";
+
+        themes.forEach(theme => {
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.dataset.cardBackOption = theme.slug;
+            btn.textContent = formatCardBackLabel(theme);
+            btn.addEventListener("click", () => applyCardBackTheme(theme.slug));
+            container.appendChild(btn);
+        });
+    }
+
+    if (initialSlug) {
+        applyCardBackTheme(initialSlug);
+    }
+}
+
+function renderLobbyCardBackPicker() {
+    const container = document.getElementById("lobbyCardBackList");
+    const themes = window.CARD_BACK_THEMES || [];
+    if (!container || !themes.length) return;
+
+    injectCardBackStyles(themes);
+    container.innerHTML = "";
+    container.style.display = "flex";
+    container.style.alignItems = "center";
+    container.style.justifyContent = "center";
+    container.style.gap = "12px";
+
+    const currentSlug = preserveCardBackOnNextConnect
+        ? (document.body.dataset.cardBack ||
+           (() => {
+               try {
+                   return localStorage.getItem(CARD_BACK_STORAGE_KEY);
+               } catch (_) {
+                   return null;
+               }
+           })() ||
+           themes[0].slug)
+        : themes[0].slug;
+
+    const previewCard = document.createElement("div");
+    previewCard.className = "opponent-mini-back";
+    previewCard.style.width = "36px";
+    previewCard.style.height = "52px";
+    previewCard.style.marginLeft = "0";
+    previewCard.style.flexShrink = "0";
+
+    const select = document.createElement("select");
+    select.id = "lobbyCardBackSelect";
+    select.style.padding = "8px 12px";
+    select.style.borderRadius = "6px";
+    select.style.border = "1px solid rgba(241, 196, 15, 0.55)";
+    select.style.background = "rgba(10, 32, 25, 0.92)";
+    select.style.color = "#fff";
+    select.style.fontSize = "14px";
+    select.style.fontWeight = "700";
+    select.style.cursor = "pointer";
+
+    themes.forEach(theme => {
+        const opt = document.createElement("option");
+        opt.value = theme.slug;
+        opt.textContent = formatCardBackLabel(theme);
+        if (theme.slug === currentSlug) opt.selected = true;
+        select.appendChild(opt);
+    });
+
+    select.addEventListener("change", () => {
+        selectMyLobbyCardBack(select.value);
+    });
+
+    container.appendChild(previewCard);
+    container.appendChild(select);
+    selectMyLobbyCardBack(select.value);
+}
+
+function selectMyLobbyCardBack(slug) {
+    const themes = window.CARD_BACK_THEMES || [];
+    if (!themes.length) return;
+
+    const matched = themes.find(t => t.slug === slug) || themes[0];
+    applyCardBackTheme(matched.slug);
+
+    document.querySelectorAll("#lobbyCardBackList [data-card-back-option]").forEach(btn => {
+        const active = btn.dataset.cardBackOption === matched.slug;
+        btn.classList.toggle("active", active);
+        btn.setAttribute("aria-pressed", String(active));
+    });
+
+    if (typeof sendAction === "function") {
+        sendAction("SET_CARD_BACK", { cardBack: matched.slug });
+    }
+}
+/* END Card Back Section */
+
+/* Game Info Functions */
+function openGameInfoModal(state) {
+    const overlay = document.getElementById("gameInfoOverlay");
+    const body = document.getElementById("gameInfoBody");
+    if (!overlay || !body) return;
+
+    const activeState = state || lastKnownState || {};
+    const players = activeState.players ? Object.entries(activeState.players) : [];
+    const scoresHtml = players.length
+        ? players
+            .sort((a, b) => (a[1]?.score ?? 0) - (b[1]?.score ?? 0))
+            .map(([name, info]) => {
+                const label = name === myName ? `${name} (You)` : name;
+                return `<li style="display:flex; justify-content:space-between; padding:4px 0;"><span>${label}</span><strong>${info?.score ?? 0} pts</strong></li>`;
+            })
+            .join("")
+        : "<li>No score data available yet.</li>";
+
+    const currentRound = Number(activeState.current_round || window.currentGameRound || 1);
+    const roundKeys = Object.keys(roundContractStructure || {})
+        .map(Number)
+        .filter(n => Number.isFinite(n))
+        .sort((a, b) => a - b);
+
+    const roundsHtml = roundKeys.length
+        ? roundKeys.map((rNum) => {
+            const reqText = formatRoundRequirement(rNum).replace(/^Round \d+:\s*/, "");
+            const isCurrent = rNum === currentRound;
+            const isDone = rNum < currentRound;
+            const arrow = isCurrent
+                ? `<span style="position:absolute; left:4px; top:3px; color:#e74c3c; font-weight:900; line-height:1.5;">▶</span>`
+                : "";
+            const rowStyle = isCurrent
+                ? "color:#f1c40f; font-weight:700;"
+                : (isDone ? "color:#7f8c8d; text-decoration:line-through;" : "color:#e8f3ef;");
+            return `<li style="position:relative; padding:3px 0 3px 22px; ${rowStyle}">${arrow}<span><strong>Round ${rNum}:</strong> ${reqText}</span></li>`;
+        }).join("")
+        : `<li style="position:relative; padding:3px 0 3px 22px;"><span style="position:absolute; left:4px; top:3px; color:#e74c3c; font-weight:900; line-height:1.5;">▶</span><strong>Round ${currentRound}</strong></li>`;
+    
+    body.innerHTML = `
+        <section style="margin-bottom:16px;">
+            <h3 style="margin:0 0 8px 0; font-size:14px; text-transform:uppercase; letter-spacing:0.6px; color:#2ecc71;">Current Scores</h3>
+            <ul style="list-style:none; padding:0; margin:0;">${scoresHtml}</ul>
+        </section>
+        <section style="margin-bottom:16px;">
+            <h3 style="margin:0 0 8px 0; font-size:14px; text-transform:uppercase; letter-spacing:0.6px; color:#2ecc71;">Card Point Values</h3>
+            <ul style="list-style:none; padding:0; margin:0; line-height:1.6;">
+                <li style="display:flex; justify-content:space-between;"><span>9 &amp; down</span><strong>5 pts</strong></li>
+                <li style="display:flex; justify-content:space-between;"><span>10 &amp; up</span><strong>10 pts</strong></li>
+                <li style="display:flex; justify-content:space-between;"><span>Aces</span><strong>15 pts</strong></li>
+                <li style="display:flex; justify-content:space-between;"><span>Wilds</span><strong>20 pts</strong></li>
+            </ul>
+        </section>
+        <section>
+            <h3 style="margin:0 0 8px 0; font-size:14px; text-transform:uppercase; letter-spacing:0.6px; color:#2ecc71;">Rounds &amp; Contracts</h3>
+            <ul style="list-style:none; padding:0; margin:0; line-height:1.5;">${roundsHtml}</ul>
+        </section>
+    `;
+
+    overlay.style.display = "block";
+}
+
+function closeGameInfoModal() {
+    const overlay = document.getElementById("gameInfoOverlay");
+    if (overlay) overlay.style.display = "none";
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+    const infoBtn = document.getElementById("gameInfoBtn");
+    const closeBtn = document.getElementById("closeGameInfoBtn");
+    const overlay = document.getElementById("gameInfoOverlay");
+
+    if (infoBtn) {
+        infoBtn.addEventListener("click", () => openGameInfoModal(lastKnownState));
+    }
+    if (closeBtn) {
+        closeBtn.addEventListener("click", closeGameInfoModal);
+    }
+    if (overlay) {
+        overlay.addEventListener("click", (e) => {
+            if (e.target === overlay) closeGameInfoModal();
+        });
+    }
+    document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") closeGameInfoModal();
+    });
+    document.addEventListener("click", (e) => {
+        const overlay = document.getElementById("gameInfoOverlay");
+        const modal = overlay ? overlay.querySelector(".game-info-modal") : null;
+        const infoBtn = document.getElementById("gameInfoBtn");
+        if (!overlay || overlay.style.display === "none") return;
+
+        const clickedInsideModal = modal && modal.contains(e.target);
+        const clickedTrigger = infoBtn && infoBtn.contains(e.target);
+        if (!clickedInsideModal && !clickedTrigger) {
+            closeGameInfoModal();
+        }
+    });
+});
+/* END Game Info Functions */
+
+/* Deal Meter Functions */
 function stopDealMeterSweep() {
     if (dealMeterRafId !== null) {
         cancelAnimationFrame(dealMeterRafId);
         dealMeterRafId = null;
+    }
+}
+
+function resetDealMeterOutcome() {
+    const outcomeEl = document.getElementById("deal-meter-outcome");
+    if (outcomeEl) {
+        outcomeEl.style.display = "none";
+        outcomeEl.innerText = "";
     }
 }
 
@@ -308,6 +617,7 @@ function runOneByOneDealAnimation(state, dealQueue, perPlayerCount) {
 function startDealMeterSweep(totalTargetCards, totalDeckCards, isDealer) {
     stopDealMeterSweep();
     dealMeterLocked = false;
+    resetDealMeterOutcome();
 
     const maxScale = Math.max(totalTargetCards + 1, Number(totalDeckCards) || 108);
     const targetPct = Math.min(96, Math.max(4, (totalTargetCards / maxScale) * 100));
@@ -517,6 +827,141 @@ if (!windowTimerInterval) {
     }, 100);
 }
 
+// --- GHOST CARD ---
+let floatingCardGhost = null;
+let floatingGroupGhost = null;
+let lastPointerX = null;
+let lastPointerY = null;
+
+function createFloatingCardGhost(sourceCardEl, clientX, clientY) {
+    removeFloatingCardGhost();
+    if (!sourceCardEl) return null;
+
+    const rect = sourceCardEl.getBoundingClientRect();
+    const ghost = sourceCardEl.cloneNode(true);
+    ghost.classList.remove("selected", "new-draw", "is-dragging-reorder", "dragging-hidden-slot");
+    ghost.style.cssText = [
+        "position: fixed",
+        `width: ${Math.round(rect.width)}px`,
+        `height: ${Math.round(rect.height)}px`,
+        "left: -9999px",
+        "top: -9999px",
+        "margin: 0",
+        "transform: translate(-50%, -50%) scale(1)",
+        "opacity: .5",
+        "box-shadow: none",
+        "filter: none",
+        "pointer-events: none",
+        "z-index: 9999"
+    ].join(";");
+
+    document.body.appendChild(ghost);
+    floatingCardGhost = ghost;
+
+    const startX = (typeof clientX === "number" && Number.isFinite(clientX) && clientX !== 0)
+        ? clientX
+        : (rect.left + rect.width / 2);
+    const startY = (typeof clientY === "number" && Number.isFinite(clientY) && clientY !== 0)
+        ? clientY
+        : (rect.top + rect.height / 2);
+
+    positionFloatingCardGhost(startX, startY);
+    return ghost;
+}
+
+function positionFloatingCardGhost(clientX, clientY) {
+    if (!floatingCardGhost) return;
+    if (typeof clientX === "number" && Number.isFinite(clientX) && clientX !== 0) {
+        lastPointerX = clientX;
+    }
+    if (typeof clientY === "number" && Number.isFinite(clientY) && clientY !== 0) {
+        lastPointerY = clientY;
+    }
+    if (lastPointerX === null || lastPointerY === null) return;
+
+    floatingCardGhost.style.left = `${lastPointerX}px`;
+    floatingCardGhost.style.top = `${lastPointerY}px`;
+}
+
+function removeFloatingCardGhost() {
+    if (floatingCardGhost && floatingCardGhost.parentNode) {
+        floatingCardGhost.parentNode.removeChild(floatingCardGhost);
+    }
+    floatingCardGhost = null;
+}
+
+function createFloatingGroupGhost(sourceClusterEl, clientX, clientY) {
+    removeFloatingGroupGhost();
+    if (!sourceClusterEl) return null;
+
+    const rect = sourceClusterEl.getBoundingClientRect();
+    const ghost = sourceClusterEl.cloneNode(true);
+    ghost.classList.remove("dragging-group", "drag-over");
+    ghost.querySelectorAll(".group-split-guide, .hand-insert-marker, .group-insert-marker").forEach(el => el.remove());
+
+    ghost.style.cssText = [
+        "position: fixed",
+        `width: ${Math.round(rect.width)}px`,
+        `height: ${Math.round(rect.height)}px`,
+        "left: -9999px",
+        "top: -9999px",
+        "margin: 0",
+        "transform: translate(-50%, -50%) scale(1)",
+        "opacity: .5",
+        "pointer-events: none",
+        "z-index: 9999",
+        "box-shadow: 0 12px 24px rgba(0, 0, 0, 0.4)"
+    ].join(";");
+
+    document.body.appendChild(ghost);
+    floatingGroupGhost = ghost;
+
+    const startX = (typeof clientX === "number" && Number.isFinite(clientX) && clientX !== 0)
+        ? clientX
+        : (rect.left + rect.width / 2);
+    const startY = (typeof clientY === "number" && Number.isFinite(clientY) && clientY !== 0)
+        ? clientY
+        : (rect.top + rect.height / 2);
+
+    positionFloatingGroupGhost(startX, startY);
+    return ghost;
+}
+
+function positionFloatingGroupGhost(clientX, clientY) {
+    if (!floatingGroupGhost) return;
+    if (typeof clientX === "number" && Number.isFinite(clientX) && clientX !== 0) {
+        lastPointerX = clientX;
+    }
+    if (typeof clientY === "number" && Number.isFinite(clientY) && clientY !== 0) {
+        lastPointerY = clientY;
+    }
+    if (lastPointerX === null || lastPointerY === null) return;
+
+    floatingGroupGhost.style.left = `${lastPointerX}px`;
+    floatingGroupGhost.style.top = `${lastPointerY}px`;
+}
+
+function removeFloatingGroupGhost() {
+    if (floatingGroupGhost && floatingGroupGhost.parentNode) {
+        floatingGroupGhost.parentNode.removeChild(floatingGroupGhost);
+    }
+    floatingGroupGhost = null;
+}
+
+function handleDragMoveVisual(e) {
+    if (!e) return;
+    if (floatingCardGhost) {
+        positionFloatingCardGhost(e.clientX, e.clientY);
+    }
+    if (floatingGroupGhost) {
+        positionFloatingGroupGhost(e.clientX, e.clientY);
+    }
+}
+document.addEventListener("drag", handleDragMoveVisual, true);
+document.addEventListener("dragover", handleDragMoveVisual, true);
+document.addEventListener("drop", removeFloatingCardGhost, true);
+document.addEventListener("dragend", removeFloatingCardGhost, true);
+
 // --- Web Audio Tabletop Sound Effects ---
 let audioCtx = null;
 let isMuted = localStorage.getItem("shanghai_muted") === "true";
@@ -530,8 +975,19 @@ function canPlaySound(key, minGapMs = 65) {
     return true;
 }
 
+let hasUserGesture = false;
+
+["pointerdown", "keydown", "click"].forEach((evtName) => {
+    window.addEventListener(evtName, () => {
+        hasUserGesture = true;
+        if (!isMuted && audioCtx && audioCtx.state === "suspended") {
+            audioCtx.resume().catch(() => {});
+        }
+    }, { passive: true });
+});
+
 function getAudioContext() {
-    if (isMuted) return null;
+    if (isMuted || !hasUserGesture) return null;
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     if (!AudioCtx) return null;
     if (!audioCtx) {
@@ -1041,9 +1497,11 @@ function animateFlyingCard(direction, playerName, cardObj = null, usePileAsSourc
 /* Cards Shifting during Reorder */
 let draggingHandCardKey = null;
 let reorderInsertIndex = null;
+let lastHandDragClientX = null;
 
 function clearReorderIndicators(rowEl) {
     reorderInsertIndex = null;
+    lastHandDragClientX = null;
     if (!rowEl) return;
     rowEl.querySelectorAll(".hand-insert-marker").forEach(m => m.remove());
     rowEl.querySelectorAll(".playing-card").forEach(el => {
@@ -1054,43 +1512,46 @@ function clearReorderIndicators(rowEl) {
     });
 }
 
-function updateReorderShiftPreview(rowEl, clientX, draggedKey) {
-    if (!rowEl) return;
-    const allCards = Array.from(rowEl.querySelectorAll(".playing-card"));
-    const others = allCards.filter(el => el.dataset.cardKey !== draggedKey);
+function getTargetSlotInRow(rowEl, clientX, draggedKey) {
+    const others = Array.from(rowEl.querySelectorAll(".playing-card"))
+        .filter(el => el.dataset.cardKey !== draggedKey);
 
-    const hysteresisPx = 8;
-    let nextIdx = others.length;
+    if (others.length === 0) return 0;
+
+    const x = (typeof clientX === "number" && Number.isFinite(clientX) && clientX !== 0)
+        ? clientX
+        : lastHandDragClientX;
+
+    if (typeof x !== "number" || !Number.isFinite(x)) {
+        return reorderInsertIndex !== null ? reorderInsertIndex : others.length;
+    }
+
     for (let i = 0; i < others.length; i++) {
         const rect = others[i].getBoundingClientRect();
-        const center = rect.left + rect.width / 2;
-        const threshold = (reorderInsertIndex !== null && i === reorderInsertIndex)
-            ? center + hysteresisPx
-            : (reorderInsertIndex !== null && i + 1 === reorderInsertIndex)
-                ? center - hysteresisPx
-                : center;
-
-        if (clientX < threshold) {
-            nextIdx = i;
-            break;
+        const midpoint = rect.left + rect.width / 2;
+        if (x < midpoint) {
+            return i;
         }
     }
 
-    if (nextIdx === reorderInsertIndex && rowEl.querySelector(".hand-insert-marker")) {
-        return;
+    return others.length;
+}
+
+function updateReorderShiftPreview(rowEl, clientX, draggedKey) {
+    if (!rowEl) return;
+    if (typeof clientX === "number" && Number.isFinite(clientX) && clientX !== 0) {
+        lastHandDragClientX = clientX;
     }
+
+    const allCards = Array.from(rowEl.querySelectorAll(".playing-card"));
+    const others = allCards.filter(el => el.dataset.cardKey !== draggedKey);
+    const nextIdx = getTargetSlotInRow(rowEl, lastHandDragClientX, draggedKey);
+
     reorderInsertIndex = nextIdx;
 
     others.forEach((el, idx) => {
-        el.classList.remove("shift-left", "shift-right");
-        el.style.transition = "transform 160ms cubic-bezier(0.22, 1, 0.36, 1)";
-        if (idx < nextIdx) {
-            el.classList.add("shift-left");
-            el.style.transform = "translateX(-4px)";
-        } else {
-            el.classList.add("shift-right");
-            el.style.transform = "translateX(4px)";
-        }
+        el.style.transition = "transform 140ms ease";
+        el.style.transform = idx < nextIdx ? "translateX(-4px)" : "translateX(4px)";
     });
 
     let marker = rowEl.querySelector(".hand-insert-marker");
@@ -1106,27 +1567,77 @@ function updateReorderShiftPreview(rowEl, clientX, draggedKey) {
             "border-radius: 999px",
             "flex: 0 0 4px",
             "pointer-events: none",
-            "align-self: stretch",
-            "transition: transform 140ms ease"
+            "align-self: stretch"
         ].join(";");
     }
 
-    if (others.length === 0) {
-        rowEl.appendChild(marker);
-    } else if (nextIdx < others.length) {
+    if (nextIdx < others.length) {
         rowEl.insertBefore(marker, others[nextIdx]);
+    } else if (others.length > 0) {
+        rowEl.insertBefore(marker, others[others.length - 1].nextSibling);
     } else {
-        const lastOther = others[others.length - 1];
-        rowEl.insertBefore(marker, lastOther.nextSibling);
+        rowEl.appendChild(marker);
     }
 }
 /* END Cards Shifting during Reorder */
 
+function syncHandGroupsWithHand(hand) {
+    if (!Array.isArray(hand)) {
+        handGroups = [];
+        cardInstanceKeys = [];
+        return;
+    }
+
+    const usedKeys = new Set();
+    const nextKeys = hand.map((card) => {
+        const base = cardKey(card);
+        let candidate = base;
+        let suffix = 1;
+        while (usedKeys.has(candidate)) {
+            candidate = `${base}#${suffix}`;
+            suffix += 1;
+        }
+        usedKeys.add(candidate);
+        return candidate;
+    });
+
+    const validSet = new Set(nextKeys);
+    const placed = new Set();
+    const keptGroups = [];
+
+    for (const grp of handGroups) {
+        const filtered = grp.filter((k) => {
+            if (validSet.has(k) && !placed.has(k)) {
+                placed.add(k);
+                return true;
+            }
+            return false;
+        });
+        if (filtered.length > 0) {
+            keptGroups.push(filtered);
+        }
+    }
+
+    const leftover = nextKeys.filter((k) => !placed.has(k));
+    if (keptGroups.length === 0) {
+        handGroups = leftover.length > 0 ? [leftover] : [];
+    } else {
+        if (leftover.length > 0) {
+            keptGroups[keptGroups.length - 1].push(...leftover);
+        }
+        handGroups = keptGroups;
+    }
+
+    cardInstanceKeys = nextKeys;
+}
+
 /* Groups of Cards Shifting during Reorder */
 let groupReorderInsertIndex = null;
+let lastGroupDragClientX = null;
 
 function clearGroupReorderIndicators(handEl) {
     groupReorderInsertIndex = null;
+    lastGroupDragClientX = null;
     if (!handEl) return;
     handEl.querySelectorAll(".group-insert-marker").forEach(m => m.remove());
     handEl.querySelectorAll(".hand-group-cluster").forEach(el => {
@@ -1134,36 +1645,45 @@ function clearGroupReorderIndicators(handEl) {
     });
 }
 
-function updateGroupReorderShiftPreview(handEl, clientX, draggedGroupIdx) {
-    if (!handEl) return;
+function getGroupDropSlot(handEl, clientX, draggedGroupIdx) {
     const allClusters = Array.from(handEl.querySelectorAll(".hand-group-cluster"));
     const others = allClusters.filter(el => Number(el.dataset.groupIdx) !== draggedGroupIdx);
+    if (others.length === 0) return 0;
 
-    const hysteresisPx = 10;
-    let nextIdx = others.length;
+    const x = (typeof clientX === "number" && Number.isFinite(clientX) && clientX !== 0)
+        ? clientX
+        : lastGroupDragClientX;
+
+    if (typeof x !== "number" || !Number.isFinite(x)) {
+        return groupReorderInsertIndex !== null ? groupReorderInsertIndex : others.length;
+    }
+
     for (let i = 0; i < others.length; i++) {
         const rect = others[i].getBoundingClientRect();
-        const center = rect.left + rect.width / 2;
-        const threshold = (groupReorderInsertIndex !== null && i === groupReorderInsertIndex)
-            ? center + hysteresisPx
-            : (groupReorderInsertIndex !== null && i + 1 === groupReorderInsertIndex)
-                ? center - hysteresisPx
-                : center;
-
-        if (clientX < threshold) {
-            nextIdx = i;
-            break;
+        const midpoint = rect.left + rect.width / 2;
+        if (x < midpoint) {
+            return i;
         }
     }
 
-    if (nextIdx === groupReorderInsertIndex && handEl.querySelector(".group-insert-marker")) {
-        return;
+    return others.length;
+}
+
+function updateGroupReorderShiftPreview(handEl, clientX, draggedGroupIdx) {
+    if (!handEl) return;
+    if (typeof clientX === "number" && Number.isFinite(clientX) && clientX !== 0) {
+        lastGroupDragClientX = clientX;
     }
+
+    const allClusters = Array.from(handEl.querySelectorAll(".hand-group-cluster"));
+    const others = allClusters.filter(el => Number(el.dataset.groupIdx) !== draggedGroupIdx);
+    const nextIdx = getGroupDropSlot(handEl, lastGroupDragClientX, draggedGroupIdx);
+
     groupReorderInsertIndex = nextIdx;
 
     others.forEach((el, idx) => {
-        el.style.transition = "transform 160ms cubic-bezier(0.22, 1, 0.36, 1)";
-        el.style.transform = idx < nextIdx ? "translateX(-6px)" : "translateX(6px)";
+        el.style.transition = "transform 140ms ease";
+        el.style.transform = idx < nextIdx ? "translateX(-5px)" : "translateX(5px)";
     });
 
     let marker = handEl.querySelector(".group-insert-marker");
@@ -1179,21 +1699,74 @@ function updateGroupReorderShiftPreview(handEl, clientX, draggedGroupIdx) {
             "border-radius: 999px",
             "flex: 0 0 5px",
             "pointer-events: none",
-            "align-self: stretch",
-            "transition: transform 140ms ease"
+            "align-self: stretch"
         ].join(";");
     }
 
-    if (others.length === 0) {
-        handEl.appendChild(marker);
-    } else if (nextIdx < others.length) {
+    if (nextIdx < others.length) {
         handEl.insertBefore(marker, others[nextIdx]);
+    } else if (others.length > 0) {
+        handEl.insertBefore(marker, others[others.length - 1].nextSibling);
     } else {
-        const lastOther = others[others.length - 1];
-        handEl.insertBefore(marker, lastOther.nextSibling);
+        handEl.appendChild(marker);
     }
 }
 /* END Groups of Cards Shifting during Reorder */
+function reorderHandGroupsAtSlot(fromGroupIdx, slotIndex) {
+    if (
+        fromGroupIdx === null ||
+        fromGroupIdx === undefined ||
+        isNaN(fromGroupIdx) ||
+        !lastKnownState?.players?.[myName]?.hand
+    ) return;
+
+    const handEl = document.getElementById("my-hand");
+    const hand = lastKnownState.players[myName].hand;
+    if (hand.length === 0) return;
+
+    syncHandGroupsWithHand(hand);
+    if (fromGroupIdx < 0 || fromGroupIdx >= handGroups.length) return;
+
+    const otherClusters = handEl
+        ? Array.from(handEl.querySelectorAll(".hand-group-cluster"))
+            .filter(el => Number(el.dataset.groupIdx) !== fromGroupIdx)
+        : [];
+
+    const otherOrigIndices = otherClusters.length > 0
+        ? otherClusters.map(el => Number(el.dataset.groupIdx)).filter(idx => !isNaN(idx))
+        : visibleGroupsWithOrigIdx.map(entry => entry.origIdx).filter(idx => idx !== fromGroupIdx);
+
+    if (otherOrigIndices.length === 0) return;
+
+    const clampedSlot = Math.max(0, Math.min(slotIndex ?? otherOrigIndices.length, otherOrigIndices.length));
+    const [movedGroup] = handGroups.splice(fromGroupIdx, 1);
+
+    // Build remaining groups in their visual order, then splice movedGroup at clampedSlot
+    const remainingInVisualOrder = otherOrigIndices
+        .map(origIdx => {
+            // Adjust for removal of fromGroupIdx
+            return origIdx > fromGroupIdx ? origIdx - 1 : origIdx;
+        })
+        .map(adjIdx => handGroups[adjIdx])
+        .filter(Boolean);
+
+    remainingInVisualOrder.splice(clampedSlot, 0, movedGroup);
+    handGroups = remainingInVisualOrder;
+
+    const { resultHand } = applyHandGroupOrderToHand(hand, handGroups, cardInstanceKeys);
+
+    lastKnownState.players[myName].hand = resultHand;
+    window._pendingReorderHand = resultHand.map(c => ({ value: c.value, suit: c.suit }));
+    window._pendingReorderUntil = Date.now() + 1500;
+    previousHandSnapshot = resultHand.map(c => ({ value: c.value, suit: c.suit }));
+    selectedIndices.clear();
+    syncHandGroupsWithHand(resultHand);
+    renderGame(lastKnownState);
+
+    if (ws && ws.readyState === WebSocket.OPEN) {
+        sendAction("REORDER_HAND", { hand: resultHand });
+    }
+}
 
 function reorderHandGroups(fromGroupIdx, toGroupIdx) {
     if (
@@ -1253,84 +1826,6 @@ function reorderHandGroups(fromGroupIdx, toGroupIdx) {
     if (ws && ws.readyState === WebSocket.OPEN) {
         sendAction("REORDER_HAND", { hand: reorderedHand });
     }
-}
-
-function syncHandGroupsWithHand(hand) {
-    if (!Array.isArray(hand)) {
-        handGroups = [];
-        cardInstanceKeys = [];
-        return;
-    }
-
-    const activeGroupKeys = new Set();
-    handGroups.forEach(group => {
-        group.forEach(k => activeGroupKeys.add(k));
-    });
-
-    const usedKeys = new Set();
-    const nextInstanceKeys = new Array(hand.length).fill(null);
-
-    for (let i = 0; i < hand.length; i++) {
-        const baseKey = cardKey(hand[i]);
-        if (!usedKeys.has(baseKey) && activeGroupKeys.has(baseKey)) {
-            usedKeys.add(baseKey);
-            nextInstanceKeys[i] = baseKey;
-            continue;
-        }
-
-        for (let n = 0; n <= hand.length; n++) {
-            const candidate = `${baseKey}#${n}`;
-            if (!usedKeys.has(candidate) && activeGroupKeys.has(candidate)) {
-                usedKeys.add(candidate);
-                nextInstanceKeys[i] = candidate;
-                break;
-            }
-        }
-    }
-
-    for (let i = 0; i < hand.length; i++) {
-        if (nextInstanceKeys[i] !== null) continue;
-        const baseKey = cardKey(hand[i]);
-        let candidate = baseKey;
-        let n = 1;
-        while (usedKeys.has(candidate)) {
-            candidate = `${baseKey}#${n}`;
-            n++;
-        }
-        usedKeys.add(candidate);
-        nextInstanceKeys[i] = candidate;
-    }
-
-    const validKeySet = new Set(nextInstanceKeys);
-
-    const prunedGroups = [];
-    const placedKeys = new Set();
-
-    handGroups.forEach(group => {
-        const kept = group.filter(k => {
-            if (validKeySet.has(k) && !placedKeys.has(k)) {
-                placedKeys.add(k);
-                return true;
-            }
-            return false;
-        });
-        if (kept.length > 0) {
-            prunedGroups.push(kept);
-        }
-    });
-
-    const ungroupedKeys = nextInstanceKeys.filter(k => !placedKeys.has(k));
-
-    if (prunedGroups.length === 0) {
-        handGroups = ungroupedKeys.length > 0 ? [ungroupedKeys] : [];
-    } else {
-        if (ungroupedKeys.length > 0) {
-            prunedGroups[prunedGroups.length - 1].push(...ungroupedKeys);
-        }
-        handGroups = prunedGroups.filter(g => g.length > 0);
-    }
-
-    cardInstanceKeys = nextInstanceKeys;
 }
 
 function moveCardToGroup(cardKeyToMove, targetGroupIndex) {
@@ -1402,6 +1897,167 @@ function moveCardToGroup(cardKeyToMove, targetGroupIndex) {
         sendAction("REORDER_HAND", { hand: reorderedHand });
     }
 }
+
+function applyHandGroupOrderToHand(hand, groups, instanceKeys) {
+    const keyToCard = new Map();
+    hand.forEach((c, i) => {
+        const k = (instanceKeys && instanceKeys[i]) || cardKey(c);
+        if (!keyToCard.has(k)) keyToCard.set(k, c);
+    });
+
+    const resultHand = [];
+    const resultKeys = [];
+    const used = new Set();
+
+    groups.forEach(grp => {
+        grp.forEach(k => {
+            if (keyToCard.has(k) && !used.has(k)) {
+                used.add(k);
+                resultHand.push(keyToCard.get(k));
+                resultKeys.push(k);
+            }
+        });
+    });
+
+    hand.forEach((c, i) => {
+        const k = (instanceKeys && instanceKeys[i]) || cardKey(c);
+        if (!used.has(k)) {
+            used.add(k);
+            resultHand.push(c);
+            resultKeys.push(k);
+        }
+    });
+
+    return { resultHand, resultKeys };
+}
+
+/* Group Splitting/Combine Section */
+function splitHandGroupAt(groupIdx, splitIndex) {
+    if (
+        !lastKnownState ||
+        !lastKnownState.players ||
+        !lastKnownState.players[myName] ||
+        !Array.isArray(lastKnownState.players[myName].hand)
+    ) return;
+
+    const hand = lastKnownState.players[myName].hand;
+    syncHandGroupsWithHand(hand);
+
+    const targetGroup = handGroups[groupIdx];
+    if (!Array.isArray(targetGroup) || targetGroup.length < 2) return;
+    if (splitIndex <= 0 || splitIndex >= targetGroup.length) return;
+
+    const leftPart = targetGroup.slice(0, splitIndex);
+    const rightPart = targetGroup.slice(splitIndex);
+
+    handGroups.splice(groupIdx, 1, leftPart, rightPart);
+
+    const keyToCard = new Map();
+    hand.forEach((c, idx) => {
+        const k = cardInstanceKeys[idx] || cardKey(c);
+        if (!keyToCard.has(k)) keyToCard.set(k, c);
+    });
+
+    const reorderedHand = [];
+    const seen = new Set();
+    handGroups.forEach(grp => {
+        grp.forEach(k => {
+            if (keyToCard.has(k) && !seen.has(k)) {
+                seen.add(k);
+                reorderedHand.push(keyToCard.get(k));
+            }
+        });
+    });
+
+    lastKnownState.players[myName].hand = reorderedHand;
+    window._pendingReorderHand = reorderedHand.map(c => ({ value: c.value, suit: c.suit }));
+    window._pendingReorderUntil = Date.now() + 1500;
+    previousHandSnapshot = reorderedHand.map(c => ({ value: c.value, suit: c.suit }));
+    selectedIndices.clear();
+    syncHandGroupsWithHand(reorderedHand);
+    renderGameCurrentState();
+
+    if (ws && ws.readyState === WebSocket.OPEN) {
+        sendAction("REORDER_HAND", { hand: reorderedHand });
+    }
+}
+
+function findGroupSplitBoundary(rowEl, clientX, hitRadiusPx = 6) {
+    if (!rowEl || typeof clientX !== "number" || !Number.isFinite(clientX)) return null;
+    const cards = Array.from(rowEl.querySelectorAll(".playing-card"));
+    if (cards.length < 2) return null;
+
+    const rowRect = rowEl.getBoundingClientRect();
+    let best = null;
+
+    for (let i = 1; i < cards.length; i++) {
+        const prevRect = cards[i - 1].getBoundingClientRect();
+        const currRect = cards[i].getBoundingClientRect();
+
+        const seamX = prevRect.right <= currRect.left
+            ? (prevRect.right + currRect.left) / 2
+            : currRect.left + 2;
+
+        const dist = Math.abs(clientX - seamX);
+        if (dist <= hitRadiusPx && (!best || dist < best.dist)) {
+            best = {
+                splitIndex: i,
+                seamX,
+                localLeft: seamX - rowRect.left,
+                dist
+            };
+        }
+    }
+
+    return best;
+}
+
+function mergeHandGroups(sourceGroupIdx, targetGroupIdx) {
+    if (
+        sourceGroupIdx === null ||
+        sourceGroupIdx === undefined ||
+        targetGroupIdx === null ||
+        targetGroupIdx === undefined ||
+        sourceGroupIdx === targetGroupIdx ||
+        !lastKnownState?.players?.[myName]?.hand
+    ) return;
+
+    const hand = lastKnownState.players[myName].hand;
+    syncHandGroupsWithHand(hand);
+
+    const sourceGroup = handGroups[sourceGroupIdx];
+    const targetGroup = handGroups[targetGroupIdx];
+    if (!Array.isArray(sourceGroup) || !Array.isArray(targetGroup)) return;
+
+    const mergedTarget = [...targetGroup, ...sourceGroup];
+    const nextGroups = [];
+
+    for (let i = 0; i < handGroups.length; i++) {
+        if (i === sourceGroupIdx) continue;
+        if (i === targetGroupIdx) {
+            nextGroups.push(mergedTarget);
+        } else {
+            nextGroups.push(handGroups[i]);
+        }
+    }
+
+    handGroups = nextGroups.filter(grp => grp.length > 0);
+
+    const { resultHand } = applyHandGroupOrderToHand(hand, handGroups, cardInstanceKeys);
+
+    lastKnownState.players[myName].hand = resultHand;
+    window._pendingReorderHand = resultHand.map(c => ({ value: c.value, suit: c.suit }));
+    window._pendingReorderUntil = Date.now() + 1500;
+    previousHandSnapshot = resultHand.map(c => ({ value: c.value, suit: c.suit }));
+    selectedIndices.clear();
+    syncHandGroupsWithHand(resultHand);
+    renderGame(lastKnownState);
+
+    if (ws && ws.readyState === WebSocket.OPEN) {
+        sendAction("REORDER_HAND", { hand: resultHand });
+    }
+}
+/* END Group Splitting/Combine Section */
 
 function cardKey(card) {
     return `${card.value}|${card.suit}`;
@@ -2207,6 +2863,7 @@ function resetClientGameState() {
 }
 
 function startNewGameLobby() {
+    preserveCardBackOnNextConnect = true;
     if (ws && ws.readyState === WebSocket.OPEN) {
         sendAction("NEW_GAME");
     }
@@ -2250,6 +2907,9 @@ function connect() {
     const inputEl = document.getElementById("username");
     const enteredName = (inputEl ? inputEl.value : "").trim();
     if (!enteredName) return;
+
+    if (!preserveCardBackOnNextConnect) {resetCardBackToFirst();} 
+    preserveCardBackOnNextConnect = false;
 
     const candidateName = enteredName;
     myName = candidateName;
@@ -2509,7 +3169,7 @@ function renderRoundEndScreen(state) {
         deltaBadge.style.color = "#f1c40f";
         deltaBadge.style.opacity = "0";
         deltaBadge.style.transition = "opacity 0.35s ease";
-        deltaBadge.innerText = entry.went_out ? "OUT (0)" : `+${entry.round_points}`;
+        deltaBadge.innerText = entry.went_out ? "OUT" : `+${entry.round_points}`;
 
         const scoreSpan = document.createElement("span");
         scoreSpan.style.fontSize = "18px";
@@ -2636,6 +3296,24 @@ window.addEventListener("beforeunload", () => {
 
 function renderGame(state) {
     lastKnownState = state;
+    if (
+        window._pendingReorderHand &&
+        Date.now() < window._pendingReorderUntil &&
+        state?.players?.[myName]?.hand &&
+        state.players[myName].hand.length === window._pendingReorderHand.length
+    ) {
+        const serverHand = state.players[myName].hand;
+        const pendingHand = window._pendingReorderHand;
+        const matches = serverHand.every(
+            (c, idx) => c.value === pendingHand[idx].value && c.suit === pendingHand[idx].suit
+        );
+        if (matches) {
+            window._pendingReorderHand = null;
+            window._pendingReorderUntil = 0;
+        } else {
+            state.players[myName].hand = pendingHand.map(c => ({ value: c.value, suit: c.suit }));
+        }
+    }
     syncMuteButtonLabel();
     const lobbyContainer = document.getElementById("lobby-container");
     const activeGameBoard = document.getElementById("active-game-board");
@@ -2665,6 +3343,7 @@ function renderGame(state) {
         activeGameBoard.style.display = "none";
         stopDealMeterSweep();
         dealMeterLocked = false;
+        resetDealMeterOutcome();
         playedDealAnimKey = null;
         const meterPanelOnWait = document.getElementById("deal-meter-panel");
         if (meterPanelOnWait) meterPanelOnWait.style.display = "none";
@@ -3044,9 +3723,12 @@ function renderGame(state) {
             }
         }
         else if (state.status === "ROUND_COUNTDOWN") {
-            const nextRoundNum = (state.round_summary && state.round_summary.round_number)
-                ? state.round_summary.round_number + 1
-                : ((state.current_round || 1) + 1);
+            const nextRoundNum = state.current_round
+                ? Number(state.current_round)
+                : ((state.round_summary && state.round_summary.round_number)
+                    ? state.round_summary.round_number + 1
+                    : 1);
+
             const roundCountdownKey = `ROUND_${nextRoundNum}`;
             if (prevCountdownKeyForSound !== roundCountdownKey) {
                 prevCountdownKeyForSound = roundCountdownKey;
@@ -3060,6 +3742,22 @@ function renderGame(state) {
             const cdVal = state.countdown ?? state.remaining_seconds ?? "";
             countdownDisplay.innerText = cdVal !== "" ? `Round ${nextRoundNum} starting in ${cdVal}...` : `Round ${nextRoundNum} starting soon...`;
             subtitle.innerText = "Get ready for the next round!";
+
+            const baseOrder = (serverOrder && serverOrder.length > 0)
+                ? [...serverOrder]
+                : [...(pregameAnim.currentOrder || [])];
+
+            const nextRoundOrder = baseOrder.length > 1
+                ? [...baseOrder.slice(1), baseOrder[0]]
+                : [...baseOrder];
+            pregameAnim.currentOrder = [...nextRoundOrder];
+            renderLobbyRows(nextRoundOrder, true);
+
+
+            if (roundEndContainer) roundEndContainer.style.display = "none";
+            lobbyContainer.style.display = "block";
+            activeGameBoard.style.display = "none";
+            return;
         }
         return;
     }
@@ -3742,8 +4440,11 @@ function renderGame(state) {
     handContainer.ondrop = (e) => {
         if (activeDraggedGroupIdx === null) return;
         e.preventDefault();
+        e.stopPropagation();
+
         const fromIdx = activeDraggedGroupIdx;
-        const dropSlot = groupReorderInsertIndex;
+        const dropSlot = getGroupDropSlot(handContainer, e.clientX, fromIdx);
+
         clearGroupReorderIndicators(handContainer);
         activeDraggedGroupIdx = null;
         document.querySelectorAll(".hand-group-cluster.dragging-group, .hand-group-cluster.drag-over").forEach(el => {
@@ -3751,16 +4452,7 @@ function renderGame(state) {
             el.classList.remove("drag-over");
         });
 
-        const otherOrigIndices = visibleGroupsWithOrigIdx
-            .map(entry => entry.origIdx)
-            .filter(idx => idx !== fromIdx);
-        if (otherOrigIndices.length === 0) return;
-
-        const clampedSlot = Math.max(0, Math.min(dropSlot ?? otherOrigIndices.length, otherOrigIndices.length));
-        const targetOrigIdx = clampedSlot < otherOrigIndices.length
-            ? otherOrigIndices[clampedSlot]
-            : otherOrigIndices[otherOrigIndices.length - 1];
-        reorderHandGroups(fromIdx, targetOrigIdx);
+        reorderHandGroupsAtSlot(fromIdx, dropSlot);
     };
 
     let assignedIndicesValues = Object.values(assignedHandIndices);
@@ -3809,24 +4501,41 @@ function renderGame(state) {
                 activeDraggedFromIndex = index;
                 draggingHandCardKey = instKey;
                 reorderInsertIndex = null;
+                lastHandDragClientX = e.clientX || null;
+
+                /*createFloatingCardGhost(cardEl, e.clientX, e.clientY);
+                positionFloatingCardGhost(e.clientX, e.clientY);
+
                 if (e.dataTransfer) {
                     e.dataTransfer.effectAllowed = "move";
-                    e.dataTransfer.setData("text/plain", String(index));
+                    e.dataTransfer.setData("text/plain", instKey);
                     e.dataTransfer.setData("application/x-rummy-card-key", instKey);
-                    if (e.dataTransfer.setDragImage) {
-                        e.dataTransfer.setDragImage(
-                            cardEl,
-                            Math.round(cardEl.offsetWidth / 2),
-                            Math.round(cardEl.offsetHeight / 2)
-                        );
+                    if (typeof e.dataTransfer.setDragImage === "function") {
+                        const emptyCanvas = document.createElement("canvas");
+                        emptyCanvas.width = 1;
+                        emptyCanvas.height = 1;
+                        e.dataTransfer.setDragImage(emptyCanvas, 0, 0);
+                    }
+                }*/
+               if (e.dataTransfer) {
+                    e.dataTransfer.effectAllowed = "move";
+                    e.dataTransfer.setData("text/plain", instKey);
+                    e.dataTransfer.setData("application/x-rummy-card-key", instKey);
+                    if (typeof e.dataTransfer.setDragImage === "function") {
+                        const offsetX = Math.round((cardEl.offsetWidth || 72) / 2);
+                        const offsetY = Math.round((cardEl.offsetHeight || 104) / 2);
+                        e.dataTransfer.setDragImage(cardEl, offsetX, offsetY);
                     }
                 }
             };
             cardEl.ondragend = () => {
                 activeDraggedCardKey = null;
                 activeDraggedFromIndex = null;
+                activeDraggedGroupIdx = null;
                 draggingHandCardKey = null;
                 reorderInsertIndex = null;
+                lastHandDragClientX = null;
+                removeFloatingCardGhost();
                 document.querySelectorAll(".playing-card").forEach((el) => {
                     el.classList.remove("is-dragging-reorder", "dragging-hidden-slot", "shift-left", "shift-right");
                     el.style.width = "";
@@ -3848,76 +4557,37 @@ function renderGame(state) {
                 });
             };
             cardEl.ondragover = (e) => {
+                if (activeDraggedGroupIdx !== null) return;
                 e.preventDefault();
+                const parentRow = cardEl.closest(".hand-group-cards-row");
+                const key = draggingHandCardKey || activeDraggedCardKey;
+                if (parentRow && key) {
+                    e.stopPropagation();
+                    updateReorderShiftPreview(parentRow, e.clientX, key);
+                }
             };
+
             cardEl.ondrop = (e) => {
-                if (activeDraggedGroupIdx !== null) {
+                if (activeDraggedGroupIdx !== null) return;
+                const parentRow = cardEl.closest(".hand-group-cards-row");
+                const key = draggingHandCardKey || activeDraggedCardKey;
+                if (parentRow && key) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (typeof e.clientX === "number" && Number.isFinite(e.clientX) && e.clientX !== 0) {
+                        lastHandDragClientX = e.clientX;
+                    }
+                    if (typeof parentRow.ondrop === "function") {
+                        parentRow.ondrop(e);
+                    }
                     return;
                 }
                 e.preventDefault();
                 e.stopPropagation();
-                const fromIndex = activeDraggedFromIndex !== null ? activeDraggedFromIndex : parseInt(e.dataTransfer.getData("text/plain"), 10);
-                const toIndex = index;
-                if (fromIndex !== toIndex && !isNaN(fromIndex) && myData.hand[fromIndex] && myData.hand[toIndex]) {
-                    const fromKey = indexToInstanceKey.get(fromIndex);
-                    const toKey = indexToInstanceKey.get(toIndex);
-
-                    for (let g = 0; g < handGroups.length; g++) {
-                        const pos = handGroups[g].indexOf(fromKey);
-                        if (pos !== -1) {
-                            handGroups[g].splice(pos, 1);
-                            break;
-                        }
-                    }
-                    let placedInGroup = false;
-                    for (let g = 0; g < handGroups.length; g++) {
-                        const targetPos = handGroups[g].indexOf(toKey);
-                        if (targetPos !== -1) {
-                            handGroups[g].splice(targetPos, 0, fromKey);
-                            placedInGroup = true;
-                            break;
-                        }
-                    }
-                    if (!placedInGroup) {
-                        if (handGroups.length === 0) handGroups.push([]);
-                        handGroups[handGroups.length - 1].push(fromKey);
-                    }
-                    handGroups = handGroups.filter(g => g.length > 0);
-
-                    const movedCard = myData.hand.splice(fromIndex, 1)[0];
-                    myData.hand.splice(toIndex, 0, movedCard);
-
-                    if (newCardIndices.size > 0) {
-                        const movedWasNew = newCardIndices.has(fromIndex);
-                        const updatedIndices = new Set();
-                        for (let i = 0; i < myData.hand.length; i++) {
-                            if (i === toIndex) {
-                                if (movedWasNew) updatedIndices.add(i);
-                            } else if (fromIndex < toIndex) {
-                                if (i >= fromIndex && i < toIndex && newCardIndices.has(i + 1)) {
-                                    updatedIndices.add(i);
-                                } else if ((i < fromIndex || i > toIndex) && newCardIndices.has(i)) {
-                                    updatedIndices.add(i);
-                                }
-                            } else {
-                                if (i > toIndex && i <= fromIndex && newCardIndices.has(i - 1)) {
-                                    updatedIndices.add(i);
-                                } else if ((i < toIndex || i > fromIndex) && newCardIndices.has(i)) {
-                                    updatedIndices.add(i);
-                                }
-                            }
-                        }
-                        newCardIndices = updatedIndices;
-                    }
-
-                    selectedIndices.clear();
-                    syncHandGroupsWithHand(myData.hand);
-                    sendAction("REORDER_HAND", { hand: myData.hand });
-                }
                 activeDraggedCardKey = null;
                 activeDraggedFromIndex = null;
             };
-
+                
             cardEl.onclick = () => {
                 toggleCardSelection(cardEl, index);
             };
@@ -3954,12 +4624,16 @@ function renderGame(state) {
                 activeDraggedFromIndex = null;
                 draggingHandCardKey = null;
                 clusterEl.classList.add("dragging-group");
+                createFloatingGroupGhost(clusterEl, e.clientX, e.clientY);
                 if (e.dataTransfer) {
                     e.dataTransfer.effectAllowed = "move";
                     e.dataTransfer.setData("application/x-rummy-group-idx", String(gIdx));
                     e.dataTransfer.setData("text/plain", `group:${gIdx}`);
-                    if (e.dataTransfer.setDragImage) {
-                        e.dataTransfer.setDragImage(clusterEl, 36, 52);
+                    if (typeof e.dataTransfer.setDragImage === "function") {
+                        const emptyCanvas = document.createElement("canvas");
+                        emptyCanvas.width = 1;
+                        emptyCanvas.height = 1;
+                        e.dataTransfer.setDragImage(emptyCanvas, 0, 0);
                     }
                 }
             };
@@ -3971,6 +4645,7 @@ function renderGame(state) {
                     el.classList.remove("drag-over");
                 });
                 clearGroupReorderIndicators(handContainer);
+                removeFloatingGroupGhost();
             };
 
             clusterEl.ondragenter = (e) => {
@@ -3981,12 +4656,15 @@ function renderGame(state) {
             };
             clusterEl.ondragover = (e) => {
                 e.preventDefault();
-                if (activeDraggedGroupIdx !== null) {
-                    if (activeDraggedGroupIdx !== gIdx) {
-                        clusterEl.classList.add("drag-over");
-                    }
-                    updateGroupReorderShiftPreview(handContainer, e.clientX, activeDraggedGroupIdx);
-                    return;
+                if (activeDraggedGroupIdx !== null && activeDraggedGroupIdx !== gIdx) {
+                    const rect = clusterEl.getBoundingClientRect();
+                    const x = (typeof e.clientX === "number" && Number.isFinite(e.clientX) && e.clientX !== 0)
+                        ? e.clientX
+                        : lastGroupDragClientX;
+                    const groupCenterX = rect.left + rect.width / 2;
+                    const mergeHalfWidth = Math.max(16, Math.min(rect.width * 0.125, 42));
+                    const inMergeCore = typeof x === "number" && Number.isFinite(x) && Math.abs(x - groupCenterX) <= mergeHalfWidth;
+                    clusterEl.classList.toggle("drag-over", inMergeCore);
                 }
                 if (activeDraggedCardKey) {
                     clusterEl.classList.add("drag-over");
@@ -4004,14 +4682,32 @@ function renderGame(state) {
 
                 if (activeDraggedGroupIdx !== null) {
                     const fromIdx = activeDraggedGroupIdx;
+                    const rect = clusterEl.getBoundingClientRect();
+                    const dropX = (typeof e.clientX === "number" && Number.isFinite(e.clientX) && e.clientX !== 0)
+                        ? e.clientX
+                        : lastGroupDragClientX;
+
+                    const groupCenterX = rect.left + rect.width / 2;
+                    const mergeHalfWidth = Math.max(16, Math.min(rect.width * 0.125, 42));
+                    const droppedDirectlyOnGroup =
+                        gIdx !== fromIdx &&
+                        typeof dropX === "number" &&
+                        Number.isFinite(dropX) &&
+                        Math.abs(dropX - groupCenterX) <= mergeHalfWidth;
+
+                    const dropSlot = getGroupDropSlot(handContainer, e.clientX, fromIdx);
+
                     clearGroupReorderIndicators(handContainer);
                     activeDraggedGroupIdx = null;
                     document.querySelectorAll(".hand-group-cluster.dragging-group, .hand-group-cluster.drag-over").forEach(el => {
                         el.classList.remove("dragging-group");
                         el.classList.remove("drag-over");
                     });
-                    if (fromIdx !== gIdx) {
-                        reorderHandGroups(fromIdx, gIdx);
+
+                    if (droppedDirectlyOnGroup) {
+                        mergeHandGroups(fromIdx, gIdx);
+                    } else {
+                        reorderHandGroupsAtSlot(fromIdx, dropSlot);
                     }
                     return;
                 }
@@ -4027,85 +4723,199 @@ function renderGame(state) {
             const cardsRowEl = document.createElement("div");
             cardsRowEl.className = "hand-group-cards-row";
 
+            const splitGuideEl = document.createElement("div");
+            splitGuideEl.className = "group-split-guide";
+            splitGuideEl.style.cssText = [
+                "display: none",
+                "position: absolute",
+                "top: 0",
+                "bottom: 0",
+                "width: 0",
+                "border-left: 2px dashed rgba(148, 163, 184, 0.72)",
+                "filter: drop-shadow(0 0 1px rgba(15, 23, 42, 0.45))",
+                "pointer-events: none",
+                "z-index: 25",
+                "transform: translateX(-50%)"
+            ].join(";");
+            splitGuideEl.innerHTML = `<span style="position:absolute; top:-22px; left:50%; transform:translateX(-50%) rotate(90deg); display:inline-block; background:rgba(51, 65, 85, 0.85); color:#e2e8f0; border-radius:4px; padding:1px 4px; font-size:11px; font-weight:700; line-height:1.1; white-space:nowrap;">✂</span>`;
+
+            if (cardsRowEl.style.position !== "relative" && cardsRowEl.style.position !== "absolute") {
+                cardsRowEl.style.position = "relative";
+            }
+            cardsRowEl.appendChild(splitGuideEl);
+
+            let splitDwellTimer = null;
+            let pendingSplitBoundary = null;
+
+            const clearSplitDwellTimer = () => {
+                if (splitDwellTimer) {
+                    clearTimeout(splitDwellTimer);
+                    splitDwellTimer = null;
+                }
+                pendingSplitBoundary = null;
+            };
+
+            const hideSplitGuide = () => {
+                clearSplitDwellTimer();
+                splitGuideEl.style.display = "none";
+                delete cardsRowEl.dataset.hoverSplitIndex;
+            };
+
+            cardsRowEl.onmousemove = (e) => {
+                if (
+                    draggingHandCardKey ||
+                    activeDraggedCardKey ||
+                    activeDraggedGroupIdx !== null ||
+                    groupIndices.length < 2
+                ) {
+                    hideSplitGuide();
+                    return;
+                }
+
+                const boundary = findGroupSplitBoundary(cardsRowEl, e.clientX, 6);
+                if (!boundary) {
+                    hideSplitGuide();
+                    return;
+                }
+
+                if (cardsRowEl.dataset.hoverSplitIndex === String(boundary.splitIndex)) {
+                    splitGuideEl.style.left = `${boundary.localLeft}px`;
+                    splitGuideEl.style.display = "block";
+                    return;
+                }
+
+                if (
+                    pendingSplitBoundary &&
+                    pendingSplitBoundary.splitIndex === boundary.splitIndex &&
+                    splitDwellTimer
+                ) {
+                    pendingSplitBoundary = boundary;
+                    return;
+                }
+
+                clearSplitDwellTimer();
+                pendingSplitBoundary = boundary;
+                splitDwellTimer = setTimeout(() => {
+                    splitDwellTimer = null;
+                    if (!pendingSplitBoundary) return;
+                    cardsRowEl.dataset.hoverSplitIndex = String(pendingSplitBoundary.splitIndex);
+                    splitGuideEl.style.left = `${pendingSplitBoundary.localLeft}px`;
+                    splitGuideEl.style.display = "block";
+                }, 140);
+            };
+
+            cardsRowEl.onmouseleave = () => {
+                hideSplitGuide();
+            };
+
+            cardsRowEl.addEventListener("click", (e) => {
+                if (
+                    draggingHandCardKey ||
+                    activeDraggedCardKey ||
+                    activeDraggedGroupIdx !== null
+                ) {
+                    hideSplitGuide();
+                    return;
+                }
+
+                const rawSplitIdx = cardsRowEl.dataset.hoverSplitIndex;
+                const splitIdx = rawSplitIdx !== undefined ? Number(rawSplitIdx) : NaN;
+                if (!Number.isInteger(splitIdx) || splitIdx <= 0 || splitIdx >= groupIndices.length) {
+                    return;
+                }
+
+                e.preventDefault();
+                e.stopPropagation();
+                hideSplitGuide();
+                splitHandGroupAt(gIdx, splitIdx);
+            }, true);
+
             cardsRowEl.ondragover = (e) => {
                 if (activeDraggedGroupIdx !== null) return;
-                if (!draggingHandCardKey) return;
+                const key = draggingHandCardKey || activeDraggedCardKey;
+                if (!key) return;
                 e.preventDefault();
                 e.stopPropagation();
                 if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
-                updateReorderShiftPreview(cardsRowEl, e.clientX, draggingHandCardKey);
+                updateReorderShiftPreview(cardsRowEl, e.clientX, key);
             };
 
             cardsRowEl.ondragleave = (e) => {
                 if (activeDraggedGroupIdx !== null) return;
-                if (!e.relatedTarget || !cardsRowEl.contains(e.relatedTarget)) {
+                if (!e.relatedTarget || !clusterEl.contains(e.relatedTarget)) {
                     clearReorderIndicators(cardsRowEl);
                 }
             };
 
             cardsRowEl.ondrop = (e) => {
                 if (activeDraggedGroupIdx !== null) return;
-                if (!draggingHandCardKey) return;
+                const movedKey = draggingHandCardKey || activeDraggedCardKey;
+                if (!movedKey) return;
+
                 e.preventDefault();
                 e.stopPropagation();
 
-                const movedKey = draggingHandCardKey;
-                const dropSlot = reorderInsertIndex;
-
+                const dropSlot = getTargetSlotInRow(cardsRowEl, e.clientX, movedKey);
                 clearReorderIndicators(cardsRowEl);
                 draggingHandCardKey = null;
                 activeDraggedCardKey = null;
                 activeDraggedFromIndex = null;
 
-                const currentCardEls = Array.from(cardsRowEl.querySelectorAll(".playing-card"));
-                const remainingEls = currentCardEls.filter(el => el.dataset.cardKey !== movedKey);
-                const orderedKeys = remainingEls.map(el => el.dataset.cardKey);
-                const safeSlot = Math.max(0, Math.min(dropSlot ?? orderedKeys.length, orderedKeys.length));
-                orderedKeys.splice(safeSlot, 0, movedKey);
+                const orderedKeys = Array.from(cardsRowEl.querySelectorAll(".playing-card"))
+                    .map(el => el.dataset.cardKey)
+                    .filter(k => k && k !== movedKey);
 
-                const newGroupKeys = orderedKeys.filter(Boolean);
-                if (newGroupKeys.length > 0 && handGroups[gIdx]) {
-                    const keySet = new Set(newGroupKeys);
-                    handGroups.forEach((grp, idx) => {
-                        if (idx !== gIdx) {
-                            handGroups[idx] = grp.filter(k => !keySet.has(k));
+                const clampedSlot = Math.max(0, Math.min(dropSlot, orderedKeys.length));
+                orderedKeys.splice(clampedSlot, 0, movedKey);
+
+                const keyToCard = new Map();
+                myData.hand.forEach((c, i) => {
+                    const k = indexToInstanceKey.get(i) || cardInstanceKeys[i] || cardKey(c);
+                    keyToCard.set(k, c);
+                });
+
+                const reorderedGroupCards = orderedKeys
+                    .map(k => keyToCard.get(k))
+                    .filter(Boolean);
+
+                if (reorderedGroupCards.length === 0) return;
+
+                // Update handGroups in place for this group
+                const movedSet = new Set(orderedKeys);
+                handGroups = handGroups
+                    .map((grp, idx) => idx === gIdx ? [...orderedKeys] : grp.filter(k => !movedSet.has(k)))
+                    .filter(grp => grp.length > 0);
+
+                // Rebuild full hand preserving order across all groups
+                const fullReorderedHand = [];
+                const seenCards = new Set();
+                for (const grp of handGroups) {
+                    for (const k of grp) {
+                        const card = keyToCard.get(k);
+                        if (card && !seenCards.has(k)) {
+                            seenCards.add(k);
+                            fullReorderedHand.push(card);
                         }
-                    });
-                    handGroups[gIdx] = newGroupKeys;
-                    handGroups = handGroups.filter(grp => grp.length > 0);
-
-                    const keyToCard = new Map();
-                    myData.hand.forEach((c, i) => {
-                        const k = indexToInstanceKey.get(i) || cardKey(c);
-                        keyToCard.set(k, c);
-                    });
-
-                    const reorderedHand = [];
-                    const seen = new Set();
-                    handGroups.forEach(grp => {
-                        grp.forEach(k => {
-                            if (keyToCard.has(k) && !seen.has(k)) {
-                                reorderedHand.push(keyToCard.get(k));
-                                seen.add(k);
-                            }
-                        });
-                    });
-                    myData.hand.forEach(c => {
-                        const k = cardKey(c);
-                        if (!seen.has(k)) {
-                            reorderedHand.push(c);
-                            seen.add(k);
-                        }
-                    });
-
-                    myData.hand = reorderedHand;
-                    previousHandSnapshot = reorderedHand.map(c => ({ value: c.value, suit: c.suit }));
-                    selectedIndices.clear();
-                    syncHandGroupsWithHand(reorderedHand);
-                    renderGameCurrentState();
-                    if (ws && ws.readyState === WebSocket.OPEN) {
-                        sendAction("REORDER_HAND", { hand: reorderedHand });
                     }
+                }
+                myData.hand.forEach((c, i) => {
+                    const k = indexToInstanceKey.get(i) || cardInstanceKeys[i] || cardKey(c);
+                    if (!seenCards.has(k)) {
+                        seenCards.add(k);
+                        fullReorderedHand.push(c);
+                    }
+                });
+
+                myData.hand = fullReorderedHand;
+                window._pendingReorderHand = fullReorderedHand.map(c => ({ value: c.value, suit: c.suit }));
+                window._pendingReorderUntil = Date.now() + 1500;
+                previousHandSnapshot = fullReorderedHand.map(c => ({ value: c.value, suit: c.suit }));
+                selectedIndices.clear();
+                syncHandGroupsWithHand(fullReorderedHand);
+                renderGameCurrentState();
+
+                if (ws && ws.readyState === WebSocket.OPEN) {
+                    sendAction("REORDER_HAND", { hand: fullReorderedHand });
                 }
             };
 

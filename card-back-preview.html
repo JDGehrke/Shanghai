@@ -1,0 +1,458 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Card Back Color Tester (Drop-In Chunk)</title>
+  <style>
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      background: radial-gradient(circle at 50% 40%, #1d5c3b 0%, #0e2b1d 75%, #07170f 100%);
+      color: #f4f7f5;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 20px;
+      padding: 20px;
+      box-sizing: border-box;
+    }
+
+    .status-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      font-size: 13px;
+      color: rgba(244, 247, 245, 0.85);
+    }
+
+    .status-pill {
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: rgba(0, 0, 0, 0.3);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+
+    .copy-btn {
+      padding: 6px 12px;
+      border-radius: 6px;
+      border: 1px solid rgba(241, 196, 15, 0.55);
+      background: rgba(241, 196, 15, 0.16);
+      color: #f1c40f;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .copy-btn:hover {
+      background: rgba(241, 196, 15, 0.28);
+    }
+
+    .button-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      justify-content: center;
+      max-width: 820px;
+    }
+
+    button.theme-btn {
+      padding: 8px 13px;
+      border-radius: 6px;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      background: rgba(10, 32, 25, 0.85);
+      color: #f4f7f5;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    button.theme-btn.active {
+      border-color: #f1c40f;
+      background: rgba(241, 196, 15, 0.24);
+      color: #f1c40f;
+    }
+
+    .preview-row {
+      display: flex;
+      align-items: center;
+      gap: 36px;
+      margin-top: 6px;
+    }
+
+    /* Shared card backs driven by CSS variables generated from CARD_BACK_THEMES */
+    .card.deck-back,
+    .opponent-mini-back,
+    .deal-stack-layer {
+      background: var(--card-back-bg);
+      background-size: var(--card-back-bg-size, auto);
+      background-position: var(--card-back-bg-pos, 0 0);
+      border-color: var(--card-back-border);
+      color: var(--card-back-text);
+    }
+
+    .card.deck-back {
+      width: 82px;
+      height: 118px;
+      border-radius: 9px;
+      border-width: 3px;
+      border-style: solid;
+      display: inline-flex;
+      justify-content: center;
+      align-items: center;
+      font-weight: 800;
+      font-size: 15px;
+      box-shadow: -2px 4px 10px rgba(0, 0, 0, 0.4);
+    }
+
+    .opponent-card-fan { display: inline-flex; align-items: center; }
+
+    .opponent-mini-back {
+      width: 44px;
+      height: 64px;
+      border-radius: 6px;
+      border-width: 1.5px;
+      border-style: solid;
+      box-shadow: -2px 3px 7px rgba(0, 0, 0, 0.5);
+      margin-left: -26px;
+      position: relative;
+    }
+
+    .opponent-mini-back:first-child { margin-left: 0; }
+
+    .opponent-mini-back::after {
+      content: "";
+      position: absolute;
+      inset: 3px;
+      border: 1px solid var(--card-back-accent);
+      border-radius: 3px;
+    }
+
+    .deal-stack-visual { position: relative; width: 48px; height: 68px; }
+
+    .deal-stack-layer {
+      position: absolute;
+      inset: 0;
+      border-radius: 6px;
+      border-width: 1.5px;
+      border-style: solid;
+      box-shadow: -2px 3px 6px rgba(0, 0, 0, 0.45);
+    }
+  </style>
+</head>
+<body data-card-back="classic-blue">
+  <div class="status-bar">
+    <span>Active theme: <span id="activeSlug" class="status-pill">classic-blue</span></span>
+    <span>Loaded themes: <span id="themeCount" class="status-pill">0</span></span>
+    <button id="copyChunkBtn" class="copy-btn" type="button">Copy Drop-In Chunk</button>
+  </div>
+
+  <div id="buttonBar" class="button-bar"></div>
+
+  <div class="preview-row">
+    <div class="card deck-back">DECK</div>
+    <div class="opponent-card-fan">
+      <div class="opponent-mini-back"></div>
+      <div class="opponent-mini-back"></div>
+      <div class="opponent-mini-back"></div>
+      <div class="opponent-mini-back"></div>
+    </div>
+    <div class="deal-stack-visual">
+      <div class="deal-stack-layer" style="transform: translate(0, 0);"></div>
+      <div class="deal-stack-layer" style="transform: translate(-3px, -3px);"></div>
+      <div class="deal-stack-layer" style="transform: translate(-6px, -6px);"></div>
+    </div>
+  </div>
+
+  <!-- ======================================================================
+       DROP-IN CHUNK: Add new entries here to test in preview, then copy-paste
+       this entire <script id="cardBackThemesChunk"> block into index.html.
+       ====================================================================== -->
+  <script id="cardBackThemesChunk">
+    window.CARD_BACK_THEMES = [
+      {
+        slug: "classic-blue",
+        bg: "repeating-linear-gradient(45deg, #245c8a 0px, #245c8a 10px, #173b5c 10px, #173b5c 20px)",
+        border: "#f4efe2",
+        accent: "rgba(241, 196, 15, 0.52)",
+        text: "#fffdf8"
+      },
+      {
+        slug: "crimson-lattice",
+        bg: "repeating-linear-gradient(45deg, #8e2424 0px, #8e2424 10px, #591414 10px, #591414 20px)",
+        border: "#f8f1e5",
+        accent: "rgba(247, 215, 148, 0.55)",
+        text: "#fffdf8"
+      },
+      {
+        slug: "emerald-gold",
+        bg: "repeating-linear-gradient(45deg, #1d6f49 0px, #1d6f49 10px, #11462d 10px, #11462d 20px)",
+        border: "#f5ebd0",
+        accent: "rgba(241, 196, 15, 0.65)",
+        text: "#fffdf8"
+      },
+      {
+        slug: "royal-diamonds",
+        bg: "linear-gradient(135deg, rgba(241, 196, 15, 0.22) 25%, transparent 25%), linear-gradient(225deg, rgba(241, 196, 15, 0.22) 25%, transparent 25%), linear-gradient(45deg, rgba(241, 196, 15, 0.22) 25%, transparent 25%), linear-gradient(315deg, rgba(241, 196, 15, 0.22) 25%, #12263a 25%)",
+        bgSize: "16px 16px",
+        bgPos: "8px 0, 8px 0, 0 0, 0 0",
+        border: "#f5e6b3",
+        accent: "rgba(241, 196, 15, 0.7)",
+        text: "#fffdf5"
+      },
+      {
+        slug: "burgundy-crosshatch",
+        bg: "repeating-linear-gradient(45deg, rgba(255, 228, 225, 0.14) 0px, rgba(255, 228, 225, 0.14) 2px, transparent 2px, transparent 9px), repeating-linear-gradient(-45deg, rgba(255, 228, 225, 0.14) 0px, rgba(255, 228, 225, 0.14) 2px, transparent 2px, transparent 9px), radial-gradient(circle at 50% 50%, #7d1d34 0%, #480e1c 100%)",
+        border: "#fce8e6",
+        accent: "rgba(255, 214, 210, 0.65)",
+        text: "#fff9f9"
+      },
+      {
+        slug: "plum-sunburst",
+        bg: "repeating-conic-gradient(from 0deg, rgba(255, 193, 7, 0.2) 0deg 15deg, rgba(63, 24, 92, 0.2) 15deg 30deg), radial-gradient(circle at center, #5c2485 0%, #2b0f42 85%)",
+        border: "#f7e2a8",
+        accent: "rgba(255, 204, 77, 0.72)",
+        text: "#fffdf7"
+      },
+      {
+        slug: "midnight-checkers",
+        bg: "linear-gradient(45deg, rgba(226, 232, 240, 0.16) 25%, transparent 25%), linear-gradient(-45deg, rgba(226, 232, 240, 0.16) 25%, transparent 25%), linear-gradient(45deg, transparent 75%, rgba(226, 232, 240, 0.16) 75%), linear-gradient(-45deg, transparent 75%, rgba(226, 232, 240, 0.16) 75%), linear-gradient(160deg, #1e293b 0%, #0f172a 100%)",
+        bgSize: "14px 14px, 14px 14px, 14px 14px, 14px 14px, cover",
+        bgPos: "0 0, 0 7px, 7px -7px, -7px 0, center",
+        border: "#e2e8f0",
+        accent: "rgba(148, 163, 184, 0.7)",
+        text: "#f8fafc"
+      },
+      {
+        slug: "teal-dots",
+        bg: "radial-gradient(rgba(167, 243, 208, 0.34) 1.6px, transparent 1.7px), radial-gradient(rgba(167, 243, 208, 0.2) 1.6px, transparent 1.7px), linear-gradient(155deg, #115e59 0%, #042f2e 100%)",
+        bgSize: "12px 12px, 12px 12px, cover",
+        bgPos: "0 0, 6px 6px, center",
+        border: "#d1fae5",
+        accent: "rgba(110, 231, 183, 0.65)",
+        text: "#ecfdf5"
+      },
+      {
+        slug: "copper-pinstripes",
+        bg: "repeating-linear-gradient(90deg, rgba(251, 146, 60, 0.24) 0px, rgba(251, 146, 60, 0.24) 2px, transparent 2px, transparent 7px, rgba(251, 146, 60, 0.12) 7px, rgba(251, 146, 60, 0.12) 8px, transparent 8px, transparent 14px), linear-gradient(145deg, #3b1f14 0%, #1d0e08 100%)",
+        border: "#fed7aa",
+        accent: "rgba(251, 146, 60, 0.75)",
+        text: "#fff7ed"
+      },
+      {
+        slug: "ivory-medallion",
+        bg: "radial-gradient(circle at center, rgba(30, 58, 138, 0.18) 0%, rgba(30, 58, 138, 0.18) 32%, transparent 34%), repeating-linear-gradient(0deg, rgba(30, 58, 138, 0.09) 0px, rgba(30, 58, 138, 0.09) 1px, transparent 1px, transparent 6px), linear-gradient(170deg, #fffdf7 0%, #efe7d3 100%)",
+        bgSize: "22px 22px, auto, cover",
+        bgPos: "center, 0 0, center",
+        border: "#1e3a8a",
+        accent: "rgba(30, 58, 138, 0.55)",
+        text: "#1e3a8a"
+      },
+      {
+        slug: "sunset-coral",
+        bg: "repeating-radial-gradient(circle at 50% 50%, rgba(255, 247, 237, 0.16) 0px, rgba(255, 247, 237, 0.16) 2px, transparent 2px, transparent 11px), linear-gradient(155deg, #c2410c 0%, #7c2d12 100%)",
+        border: "#ffedd5",
+        accent: "rgba(254, 215, 170, 0.7)",
+        text: "#fff7ed"
+      },
+      {
+        slug: "obsidian-gold",
+        bg: "repeating-linear-gradient(45deg, rgba(250, 204, 21, 0.14) 0px, rgba(250, 204, 21, 0.14) 1px, transparent 1px, transparent 8px), radial-gradient(circle at top, #27272a 0%, #09090b 100%)",
+        border: "#fde047",
+        accent: "rgba(250, 204, 21, 0.72)",
+        text: "#fefce8"
+      },
+      {
+        slug: "sky-weave",
+        bg: "repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.16) 0px, rgba(255, 255, 255, 0.16) 2px, transparent 2px, transparent 8px), repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.12) 0px, rgba(255, 255, 255, 0.12) 2px, transparent 2px, transparent 8px), linear-gradient(150deg, #0284c7 0%, #1e3a8a 100%)",
+        border: "#e0f2fe",
+        accent: "rgba(186, 230, 253, 0.7)",
+        text: "#f0f9ff"
+      },
+      {
+        slug: "lavender-silver",
+        label: "Lavender & Silver",
+        bg: "repeating-linear-gradient(45deg, rgba(243, 232, 255, 0.16) 0px, rgba(243, 232, 255, 0.16) 2px, transparent 2px, transparent 10px), linear-gradient(155deg, #6b21a8 0%, #3b0764 100%)",
+        border: "#f3e8ff",
+        accent: "rgba(233, 213, 255, 0.72)",
+        text: "#faf5ff"
+      },
+      {
+        slug: "olive-cream",
+        label: "Olive & Cream",
+        bg: "repeating-linear-gradient(-45deg, rgba(254, 252, 232, 0.14) 0px, rgba(254, 252, 232, 0.14) 2px, transparent 2px, transparent 9px), linear-gradient(150deg, #4d7c0f 0%, #1a2e05 100%)",
+        border: "#fef9c3",
+        accent: "rgba(254, 240, 138, 0.68)",
+        text: "#fefce8"
+      },
+      {
+        slug: "rose-charcoal",
+        label: "Rose Gold & Charcoal",
+        bg: "radial-gradient(rgba(253, 164, 175, 0.28) 1.5px, transparent 1.6px), radial-gradient(rgba(253, 164, 175, 0.16) 1.5px, transparent 1.6px), linear-gradient(155deg, #292524 0%, #1c1917 100%)",
+        bgSize: "14px 14px, 14px 14px, cover",
+        bgPos: "0 0, 7px 7px, center",
+        border: "#fda4af",
+        accent: "rgba(251, 113, 133, 0.72)",
+        text: "#fff1f2"
+      },
+      {
+        slug: "cobalt-cyan",
+        label: "Cobalt & Cyan",
+        bg: "repeating-linear-gradient(90deg, rgba(103, 232, 249, 0.18) 0px, rgba(103, 232, 249, 0.18) 2px, transparent 2px, transparent 8px), linear-gradient(150deg, #1d4ed8 0%, #0f172a 100%)",
+        border: "#a5f3fc",
+        accent: "rgba(103, 232, 249, 0.7)",
+        text: "#ecfeff"
+      },
+      {
+        slug: "mustard-forest",
+        label: "Mustard & Forest",
+        bg: "linear-gradient(135deg, rgba(250, 204, 21, 0.18) 25%, transparent 25%), linear-gradient(225deg, rgba(250, 204, 21, 0.18) 25%, transparent 25%), linear-gradient(45deg, rgba(250, 204, 21, 0.18) 25%, transparent 25%), linear-gradient(315deg, rgba(250, 204, 21, 0.18) 25%, #14532d 25%)",
+        bgSize: "16px 16px",
+        bgPos: "8px 0, 8px 0, 0 0, 0 0",
+        border: "#fef08a",
+        accent: "rgba(250, 204, 21, 0.72)",
+        text: "#fefce8"
+      },
+      {
+        slug: "berry-blush",
+        label: "Berry & Blush",
+        bg: "repeating-linear-gradient(45deg, rgba(251, 207, 232, 0.16) 0px, rgba(251, 207, 232, 0.16) 2px, transparent 2px, transparent 8px), repeating-linear-gradient(-45deg, rgba(251, 207, 232, 0.12) 0px, rgba(251, 207, 232, 0.12) 2px, transparent 2px, transparent 8px), radial-gradient(circle at center, #9d174d 0%, #500724 100%)",
+        border: "#fbcfe8",
+        accent: "rgba(244, 114, 182, 0.72)",
+        text: "#fdf2f8"
+      },
+      {
+        slug: "tartan-plaid",
+        label: "Tartan Plaid",
+        bg: "repeating-linear-gradient(0deg, rgba(220, 38, 38, 0.28) 0px, rgba(220, 38, 38, 0.28) 4px, transparent 4px, transparent 14px), repeating-linear-gradient(90deg, rgba(250, 204, 21, 0.22) 0px, rgba(250, 204, 21, 0.22) 3px, transparent 3px, transparent 16px), linear-gradient(155deg, #166534 0%, #052e16 100%)",
+        border: "#fde68a",
+        accent: "rgba(253, 224, 71, 0.72)",
+        text: "#fefce8"
+      },
+      {
+        slug: "royal-chevron",
+        label: "Royal Chevron",
+        bg: "linear-gradient(135deg, rgba(253, 230, 138, 0.2) 25%, transparent 25%) -12px 0, linear-gradient(225deg, rgba(253, 230, 138, 0.2) 25%, transparent 25%) -12px 0, linear-gradient(315deg, rgba(253, 230, 138, 0.2) 25%, transparent 25%), linear-gradient(45deg, rgba(253, 230, 138, 0.2) 25%, #1e1b4b 25%)",
+        bgSize: "24px 24px",
+        bgPos: "-12px 0, -12px 0, 0 0, 0 0",
+        border: "#fde68a",
+        accent: "rgba(253, 224, 71, 0.72)",
+        text: "#eef2ff"
+      },
+      {
+        slug: "seafoam-slate",
+        label: "Seafoam & Slate",
+        bg: "repeating-linear-gradient(45deg, rgba(153, 246, 228, 0.16) 0px, rgba(153, 246, 228, 0.16) 2px, transparent 2px, transparent 9px), linear-gradient(150deg, #155e75 0%, #0f172a 100%)",
+        border: "#99f6e4",
+        accent: "rgba(94, 234, 212, 0.68)",
+        text: "#f0fdfa"
+      },
+      {
+        slug: "terracotta-sun",
+        label: "Terracotta Sun",
+        bg: "repeating-conic-gradient(from 0deg, rgba(255, 251, 235, 0.15) 0deg 20deg, rgba(154, 52, 18, 0.12) 20deg 40deg), radial-gradient(circle at center, #b45309 0%, #7c2d12 90%)",
+        border: "#ffedd5",
+        accent: "rgba(254, 215, 170, 0.72)",
+        text: "#fff7ed"
+      },
+      {
+        slug: "peony-charcoal",
+        label: "Peony & Charcoal",
+        bg: "radial-gradient(rgba(244, 114, 182, 0.3) 1.5px, transparent 1.7px), radial-gradient(rgba(244, 114, 182, 0.18) 1.5px, transparent 1.7px), linear-gradient(155deg, #27272a 0%, #18181b 100%)",
+        bgSize: "13px 13px, 13px 13px, cover",
+        bgPos: "0 0, 6.5px 6.5px, center",
+        border: "#f9a8d4",
+        accent: "rgba(244, 114, 182, 0.72)",
+        text: "#fdf2f8"
+      },
+      {
+        slug: "sage-brass",
+        label: "Sage & Brass",
+        bg: "repeating-linear-gradient(90deg, rgba(253, 224, 71, 0.16) 0px, rgba(253, 224, 71, 0.16) 2px, transparent 2px, transparent 10px), linear-gradient(155deg, #3f6212 0%, #1a2e05 100%)",
+        border: "#ecfccb",
+        accent: "rgba(217, 249, 157, 0.65)",
+        text: "#f7fee7"
+      }
+    ];
+  </script>
+
+  <script>
+    function formatCardBackLabel(theme) {
+      if (theme.label) return theme.label;
+      return theme.slug
+        .split("-")
+        .map(w => w.charAt(0).toUpperCase() + w.slice(1))
+        .join(" ");
+    }
+
+    function injectCardBackStyles(themes = window.CARD_BACK_THEMES || []) {
+      let styleEl = document.getElementById("card-back-theme-styles");
+      if (!styleEl) {
+        styleEl = document.createElement("style");
+        styleEl.id = "card-back-theme-styles";
+        document.head.appendChild(styleEl);
+      }
+
+      styleEl.textContent = themes.map((t, idx) => {
+        const selector = idx === 0
+          ? `:root, body[data-card-back="${t.slug}"]`
+          : `body[data-card-back="${t.slug}"]`;
+
+        return `
+          ${selector} {
+            --card-back-bg: ${t.bg};
+            --card-back-bg-size: ${t.bgSize || "auto"};
+            --card-back-bg-pos: ${t.bgPos || "0 0"};
+            --card-back-border: ${t.border};
+            --card-back-accent: ${t.accent};
+            --card-back-text: ${t.text};
+          }
+        `;
+      }).join("\n");
+    }
+
+    (function initPreview() {
+      const themes = window.CARD_BACK_THEMES || [];
+      injectCardBackStyles(themes);
+
+      const bar = document.getElementById("buttonBar");
+      const activeSlugEl = document.getElementById("activeSlug");
+      const themeCountEl = document.getElementById("themeCount");
+      const copyBtn = document.getElementById("copyChunkBtn");
+
+      themeCountEl.textContent = String(themes.length);
+      bar.innerHTML = "";
+
+      themes.forEach((theme, idx) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "theme-btn";
+        btn.dataset.theme = theme.slug;
+        btn.textContent = formatCardBackLabel(theme);
+        btn.onclick = () => {
+          document.body.dataset.cardBack = theme.slug;
+          activeSlugEl.textContent = theme.slug;
+          bar.querySelectorAll("button.theme-btn").forEach(b => b.classList.toggle("active", b === btn));
+        };
+        bar.appendChild(btn);
+        if (idx === 0) btn.click();
+      });
+
+      copyBtn.addEventListener("click", async () => {
+        const chunkScript = document.getElementById("cardBackThemesChunk");
+        const rawText = chunkScript ? chunkScript.outerHTML.trim() : "";
+        try {
+          await navigator.clipboard.writeText(rawText);
+          copyBtn.textContent = "Copied Chunk!";
+          setTimeout(() => { copyBtn.textContent = "Copy Drop-In Chunk"; }, 1600);
+        } catch {
+          copyBtn.textContent = "Copy Failed (Check Permissions)";
+          setTimeout(() => { copyBtn.textContent = "Copy Drop-In Chunk"; }, 1800);
+        }
+      });
+    })();
+  </script>
+</body>
+</html>
