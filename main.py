@@ -34,7 +34,7 @@ ROUND_CONTRACTS = {
 TOTAL_ROUNDS = len(ROUND_CONTRACTS)
 
 # BOT VARIABLES
-TARGET_PLAYERS = 2
+TARGET_PLAYERS = 4
 BOT_NAME_POOL = ["Thor", "Odin", "Freya"]
 
 # =============================================================================
