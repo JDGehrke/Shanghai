@@ -15,7 +15,7 @@ app = FastAPI()
 # =============================================================================
 # 0. Time and Round Variables
 # =============================================================================
-CARDS_DEALT = 7
+CARDS_DEALT = 11
 
 DEAL_MINIGAME_SECONDS = 10
 EVAL_WINDOW_SECONDS = 10
