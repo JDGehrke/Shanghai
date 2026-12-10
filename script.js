@@ -46,6 +46,7 @@ function resetCardBackToFirst() {
     const themes = window.CARD_BACK_THEMES || [];
     if (!themes.length) return;
     const firstSlug = themes[0].slug;
+    preserveCardBackOnNextConnect = false;
     applyCardBackTheme(firstSlug);
     const lobbySelect = document.getElementById("lobbyCardBackSelect");
     if (lobbySelect) {
@@ -95,6 +96,9 @@ function applyCardBackTheme(slug) {
   document.body.dataset.cardBack = matched.slug;
   try {
     localStorage.setItem(CARD_BACK_STORAGE_KEY, matched.slug);
+    if (myName) {
+      localStorage.setItem(getPlayerCardBackKey(myName), matched.slug);
+    }
   } catch (_) {}
 
   document.querySelectorAll("[data-card-back-option]").forEach(el => {
@@ -110,6 +114,51 @@ function applyCardBackTheme(slug) {
   });
 }
 
+function getPlayerCardBackKey(playerName) {
+    const cleanName = String(playerName || myName || "").trim();
+    return cleanName ? `${CARD_BACK_STORAGE_KEY}:${cleanName}` : CARD_BACK_STORAGE_KEY;
+}
+
+function getSavedCardBackSlug(playerName = myName) {
+    const themes = window.CARD_BACK_THEMES || [];
+    if (!themes.length) return null;
+
+    try {
+        const playerSlug = localStorage.getItem(getPlayerCardBackKey(playerName));
+        if (playerSlug && themes.some(t => t.slug === playerSlug)) {
+            return playerSlug;
+        }
+    } catch (_) {}
+
+    try {
+        const globalSlug = localStorage.getItem(CARD_BACK_STORAGE_KEY);
+        if (globalSlug && themes.some(t => t.slug === globalSlug)) {
+            return globalSlug;
+        }
+    } catch (_) {}
+
+    const bodySlug = document.body?.dataset?.cardBack;
+    if (bodySlug && themes.some(t => t.slug === bodySlug)) {
+        return bodySlug;
+    }
+
+    return null;
+}
+
+function getInitialCardBackSlug() {
+    const themes = window.CARD_BACK_THEMES || [];
+    if (!themes.length) return null;
+
+    const shouldPreserve = Boolean(preserveCardBackOnNextConnect);
+    preserveCardBackOnNextConnect = false;
+
+    if (shouldPreserve) {
+        return getSavedCardBackSlug() || themes[0].slug;
+    }
+
+    return themes[0].slug;
+}
+
 function renderCardBackList(container) {
     const themes = window.CARD_BACK_THEMES || [];
     injectCardBackStyles(themes);
@@ -123,11 +172,7 @@ function renderCardBackList(container) {
         }
     })();
 
-    const initialSlug = preserveCardBackOnNextConnect
-        ? ((savedSlug && themes.some(t => t.slug === savedSlug) && savedSlug) ||
-           document.body.dataset.cardBack ||
-           (themes[0] && themes[0].slug))
-        : (themes[0] && themes[0].slug);
+    const initialSlug = getInitialCardBackSlug();
 
     if (container.tagName === "SELECT") {
         container.dataset.cardBackSelect = "true";
@@ -171,18 +216,7 @@ function renderLobbyCardBackPicker() {
     container.style.justifyContent = "center";
     container.style.gap = "12px";
 
-    const currentSlug = preserveCardBackOnNextConnect
-        ? (document.body.dataset.cardBack ||
-           (() => {
-               try {
-                   return localStorage.getItem(CARD_BACK_STORAGE_KEY);
-               } catch (_) {
-                   return null;
-               }
-           })() ||
-           themes[0].slug)
-        : themes[0].slug;
-
+    const currentSlug = getInitialCardBackSlug() || themes[0].slug;
     const previewCard = document.createElement("div");
     previewCard.className = "opponent-mini-back";
     previewCard.style.width = "36px";
@@ -1982,7 +2016,7 @@ function splitHandGroupAt(groupIdx, splitIndex) {
     }
 }
 
-function findGroupSplitBoundary(rowEl, clientX, hitRadiusPx = 6) {
+function findGroupSplitBoundary(rowEl, clientX, hitRadiusPx = 9) {
     if (!rowEl || typeof clientX !== "number" || !Number.isFinite(clientX)) return null;
     const cards = Array.from(rowEl.querySelectorAll(".playing-card"));
     if (cards.length < 2) return null;
@@ -2907,13 +2941,21 @@ function connect() {
     const inputEl = document.getElementById("username");
     const enteredName = (inputEl ? inputEl.value : "").trim();
     if (!enteredName) return;
-
-    if (!preserveCardBackOnNextConnect) {resetCardBackToFirst();} 
-    preserveCardBackOnNextConnect = false;
-
+    
     const candidateName = enteredName;
     myName = candidateName;
     const roomId = "family";
+
+    const existingPlayerSlug = getSavedCardBackSlug(candidateName);
+    if (preserveCardBackOnNextConnect || existingPlayerSlug) {
+        const slugToKeep = existingPlayerSlug || getSavedCardBackSlug(candidateName);
+        if (slugToKeep) {
+            applyCardBackTheme(slugToKeep);
+        }
+        preserveCardBackOnNextConnect = false;
+    } else {
+        resetCardBackToFirst();
+    }
 
     const setupEl = document.getElementById("setup");
     const gameEl = document.getElementById("game");
@@ -2938,6 +2980,14 @@ function connect() {
     ws = new WebSocket(wsUrl);
 
     ws.onopen = () => {
+        if (preserveCardBackOnNextConnect) {
+            const activeSlug = getSavedCardBackSlug(candidateName);
+            if (activeSlug && typeof sendAction === "function") {
+                sendAction("SET_CARD_BACK", { cardBack: activeSlug });
+            }
+            preserveCardBackOnNextConnect = false;
+        }
+
         if (statusEl) {
             const muteLabel = isMuted ? "🔇 Muted" : "🔊 Sound On";
             statusEl.innerHTML = `Connected as <strong style="color:#f1c40f;">${candidateName}</strong> <button id="ingame-mute-toggle-btn" type="button" onclick="toggleMuteAudio()" style="margin-left:10px; padding:3px 10px; font-size:12px; background:rgba(10,32,25,0.85); color:#e8f3ef; border:1px solid rgba(255,255,255,0.25); border-radius:999px; cursor:pointer;">${muteLabel}</button>`;
@@ -2997,19 +3047,15 @@ function connect() {
 
     ws.onclose = (event) => {
         if (rejectedByServer) {
+            preserveCardBackOnNextConnect = false;
             if (statusEl) {
                 statusEl.textContent = "Name unavailable — enter a different name to join.";
             }
             return;
         }
+        preserveCardBackOnNextConnect = true;
         if (statusEl) {
             statusEl.textContent = `Disconnected (code ${event.code}). Refresh or rejoin to reconnect.`;
-        }
-    };
-
-    ws.onerror = () => {
-        if (statusEl) {
-            statusEl.textContent = "Connection error — server may still be spinning up or check WS path.";
         }
     };
 }
@@ -3379,6 +3425,8 @@ function renderGame(state) {
             pregameAnim.spinEndsAtMs = 0;
             pregameAnim.rowElements.clear();
         }
+        const cardBackPicker = document.getElementById("lobby-card-back-picker");
+        if (cardBackPicker) cardBackPicker.style.display = "";
 
         const serverOrder = (state.player_order && state.player_order.length > 0)
             ? state.player_order.filter(n => state.players && state.players[n])
@@ -3591,6 +3639,8 @@ function renderGame(state) {
             readyBtn.style.display = "none";
             wheelContainer.style.display = "block";
             countdownDisplay.style.display = "none";
+            const cardBackPicker = document.getElementById("lobby-card-back-picker");
+            if (cardBackPicker) cardBackPicker.style.display = "none";
             if (subtitle) {
                 subtitle.innerText = "All players ready! Determining turn order...";
             }
@@ -3684,6 +3734,8 @@ function renderGame(state) {
         else if (state.status === "COUNTDOWN") {
             wheelContainer.style.display = "block";
             readyBtn.style.display = "none";
+            const cardBackPicker = document.getElementById("lobby-card-back-picker");
+            if (cardBackPicker) cardBackPicker.style.display = "none";
 
             const spinningNameEl = document.getElementById("spinning-name");
             const spinStillRunning = pregameAnim.spinEndsAtMs && Date.now() < pregameAnim.spinEndsAtMs && !pregameAnim.starterAnnounced;
@@ -3735,6 +3787,8 @@ function renderGame(state) {
                 const nextRoundCdSec = Number(state.timings?.next_round_countdown_seconds) || 3;
                 playShuffleRiffle(nextRoundCdSec);
             }
+            const cardBackPicker = document.getElementById("lobby-card-back-picker");
+            if (cardBackPicker) cardBackPicker.style.display = "none";
             isSpinningActive = false;
             wheelContainer.style.display = "none";
             readyBtn.style.display = "none";
@@ -3912,7 +3966,11 @@ function renderGame(state) {
     const dealSeqForRender = state.deal_seq ?? dealMinigame.seq ?? 0;
     const isHandStillDealing =
         state.status === "PLAYING" &&
-        (isDealSequenceRunning || awaitingEvalOpen || revealedDealSeq !== dealSeqForRender);
+        !isPreDeal &&
+        !isDealingStatus &&
+        !isMinigameStatus &&
+        hasRealCards &&
+        (isDealSequenceRunning || revealedDealSeq !== dealSeqForRender);
 
     const turnBanner = document.getElementById("turn-banner");
     const deckCardEl = document.querySelector("#active-game-board .card.deck-back");
