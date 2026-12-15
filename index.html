@@ -23,6 +23,31 @@
             overflow-x: hidden;
         }
 
+        html,
+        body {
+            height: 100vh;
+            max-height: 100vh;
+            overflow: hidden;
+        }
+
+        #active-game-board {
+            overflow: hidden;
+        }
+
+        #my-hand {
+            display: flex;
+            flex-wrap: nowrap;
+            justify-content: flex-start;
+            align-items: flex-start;
+            gap: 8px;
+            width: 100%;
+            max-width: 100%;
+            overflow-x: auto;
+            overflow-y: hidden;
+            padding: 6px 12px 10px 12px;
+            box-sizing: border-box;
+        }
+
         #active-game-board {
             background: transparent;
         }
@@ -588,6 +613,8 @@
 
         .hand-new-group-zone {
             display: inline-flex;
+            flex-direction: column;
+            flex: 0 0 auto;
             align-items: center;
             justify-content: center;
             align-self: flex-start;
@@ -603,15 +630,15 @@
             text-align: center;
             line-height: 1.15;
             padding: 6px 7px;
+            box-sizing: border-box;
             user-select: none;
-            transition: all 0.15s ease;
+            transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
         }
 
         .hand-new-group-zone.drag-over {
             border-color: #2ecc71;
             background: rgba(46, 204, 113, 0.16);
             color: #2ecc71;
-            transform: translateY(-4px);
         }
 
         /* Unified Classic Refined — Symmetrical High-Legibility Playing Cards */
@@ -1041,10 +1068,6 @@
 
 
         .player-pill {
-            position: relative;
-        }
-
-        #my-hand {
             position: relative;
         }
 

@@ -47,7 +47,8 @@ CARD_POINT_VALUES = {
     "3": 5, "4": 5, "5": 5, "6": 5, "7": 5, "8": 5, "9": 5,
 }
 
-SUITS = ["\u2660", "\u2661", "\u2662", "\u2663"]
+SUITS = ["\u2661", "\u2660", "\u2662", "\u2663"] #HEART,SPADE,DIAMOND,CLUB
+SUIT_ORDER = {suit: idx for idx, suit in enumerate(SUITS)}
 RANKS = ["2", "3", "4", "5", "6", "7", "8", "9", "T", "J", "Q", "K", "A"]
 
 
@@ -114,8 +115,11 @@ class Player:
         if suit:
             self.hand = sorted(
                 self.hand,
-                key=lambda x: (not x.is_wild(), x.suit, self.valueDict.get(x.value, 0)),
-                reverse=True,
+                key=lambda x: (
+                    1 if x.is_wild() else 0,
+                    SUIT_ORDER.get(x.suit, len(SUIT_ORDER)),
+                    -self.valueDict.get(x.value, 0),
+                ),
             )
         else:
             self.hand = sorted(
@@ -389,10 +393,13 @@ class GameRoom:
             number_of_Decks=get_decks_for_player_count(len(self.player_order)),
         )
         self.pile = []
+        round_melds = self.round_contracts.get(self.current_round, [])
+        round_has_run = any(m.get("type") == "Run" for m in round_melds)
+
         for username in self.player_order:
             player = self.players[username]
             player.hand = [self.deck.cards.pop() for _ in range(CARDS_DEALT) if self.deck.cards]
-            player.sortHand(suit=False)
+            player.sortHand(suit=round_has_run)
             player.has_drawn = False
             player.has_laid_down = False
             player.laid_down_this_turn = False
