@@ -30,6 +30,13 @@ ROUND_CONTRACTS = {
     1: [{"type": "Set", "size": 3}, {"type": "Set", "size": 3}],
     2: [{"type": "Set", "size": 3}, {"type": "Run", "size": 4}],
     3: [{"type": "Run", "size": 4}, {"type": "Run", "size": 4}],
+    4: [{"type": "Set", "size": 3}, {"type": "Set", "size": 3}, {"type": "Set", "size": 3}],
+    5: [{"type": "Set", "size": 3}, {"type": "Run", "size": 7}],
+    #6: [{"type": "Set", "size": 3}, {"type": "Set", "size": 3}, {"type": "Run", "size": 5}],
+    #7: [{"type": "Run", "size": 4}, {"type": "Run", "size": 4}, {"type": "Run", "size": 4}],
+    #8: [{"type": "Set", "size": 3}, {"type": "Run", "size": 10}],
+    #9: [{"type": "Set", "size": 3}, {"type": "Set", "size": 3}, {"type": "Set", "size": 3}, {"type": "Run", "size": 5}]
+    #10: [{"type": "Run", "size": 5}, {"type": "Run", "size": 5}, {"type": "Run", "size": 5}],
 }
 TOTAL_ROUNDS = len(ROUND_CONTRACTS)
 
@@ -1231,8 +1238,10 @@ class GameRoom:
         summary_rows = []
         for name, p in self.players.items():
             prev_score = p.score
-            round_pts = 0 if name == out_player_name else sum(get_card_points(c) for c in p.hand)
-            new_score = prev_score + round_pts
+            hand_pts = 0 if name == out_player_name else sum(get_card_points(c) for c in p.hand)
+            bonus_pts = CLEAN_DEAL_BONUS if getattr(p, "clean_deal_applied_this_round", False) else 0
+            round_pts = hand_pts + bonus_pts
+            new_score = prev_score + (0 if name == out_player_name else hand_pts)
 
             hist = list(self.score_history.get(name, []))
             hist.append(round_pts)
@@ -1692,7 +1701,6 @@ async def websocket_endpoint(websocket: WebSocket, room_id: str, username: str):
                             if not getattr(player, "clean_deal_applied_this_round", False):
                                 player.clean_deal_applied_this_round = True
                                 player.score += CLEAN_DEAL_BONUS
-                                room.score_history.setdefault(username, []).append(CLEAN_DEAL_BONUS)
 
                         await room.broadcast_state()
                         room.deal_meter_locked_event.set()

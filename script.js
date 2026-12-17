@@ -37,6 +37,17 @@ let liveDealtCountsByPlayer = new Map();
 let evalWindowOpenedForDeal = false;
 let revealedDealSeq = null;
 let visibleGroupsWithOrigIdx = [];
+let pendingAutoNewGroupKeys = [];
+
+// --- Discard History ---
+let discardHistory = [];
+let discardLongPressTimer = null;
+let discardHistoryOpen = false;
+let suppressNextDiscardClick = false;
+let discardPointerDownPos = null;
+let discardSpreadScrollOffset = 0;
+let activeDiscardPileEl = null;
+let lastSyncedPileTop = null;
 
 /* Card Back Section */
 const CARD_BACK_STORAGE_KEY = "cardBackTheme";
@@ -55,63 +66,37 @@ function resetCardBackToFirst() {
 }
 
 function formatCardBackLabel(theme) {
-  if (theme.label) return theme.label;
-  return theme.slug
-    .split("-")
-    .map(w => w.charAt(0).toUpperCase() + w.slice(1))
-    .join(" ");
+    if (theme.label) return theme.label;
+    return theme.slug
+        .split("-")
+        .map(w => w.charAt(0).toUpperCase() + w.slice(1))
+        .join(" ");
 }
 
 function injectCardBackStyles(themes = window.CARD_BACK_THEMES || []) {
-  let styleEl = document.getElementById("card-back-theme-styles");
-  if (!styleEl) {
-    styleEl = document.createElement("style");
-    styleEl.id = "card-back-theme-styles";
-    document.head.appendChild(styleEl);
-  }
-
-  styleEl.textContent = themes.map((t, idx) => {
-    const selector = idx === 0
-      ? `:root, body[data-card-back="${t.slug}"]`
-      : `body[data-card-back="${t.slug}"]`;
-
-    return `
-      ${selector} {
-        --card-back-bg: ${t.bg};
-        --card-back-bg-size: ${t.bgSize || "auto"};
-        --card-back-bg-pos: ${t.bgPos || "0 0"};
-        --card-back-border: ${t.border};
-        --card-back-accent: ${t.accent};
-        --card-back-text: ${t.text};
-      }
-    `;
-  }).join("\n");
-}
-
-function applyCardBackTheme(slug) {
-  const themes = window.CARD_BACK_THEMES || [];
-  if (!themes.length) return;
-
-  const matched = themes.find(t => t.slug === slug) || themes[0];
-  document.body.dataset.cardBack = matched.slug;
-  try {
-    localStorage.setItem(CARD_BACK_STORAGE_KEY, matched.slug);
-    if (myName) {
-      localStorage.setItem(getPlayerCardBackKey(myName), matched.slug);
+    let styleEl = document.getElementById("card-back-theme-styles");
+    if (!styleEl) {
+        styleEl = document.createElement("style");
+        styleEl.id = "card-back-theme-styles";
+        document.head.appendChild(styleEl);
     }
-  } catch (_) {}
 
-  document.querySelectorAll("[data-card-back-option]").forEach(el => {
-    const isSelected = el.dataset.cardBackOption === matched.slug;
-    el.classList.toggle("active", isSelected);
-    el.setAttribute("aria-pressed", String(isSelected));
-  });
+    styleEl.textContent = themes.map((t, idx) => {
+        const selector = idx === 0
+            ? `:root, body[data-card-back="${t.slug}"]`
+            : `body[data-card-back="${t.slug}"]`;
 
-  document.querySelectorAll("select[data-card-back-select], #cardBackList, #lobbyCardBackSelect").forEach(selectEl => {
-    if (selectEl.tagName === "SELECT" && selectEl.value !== matched.slug) {
-      selectEl.value = matched.slug;
-    }
-  });
+        return `
+          ${selector} {
+            --card-back-bg: ${t.bg};
+            --card-back-bg-size: ${t.bgSize || "auto"};
+            --card-back-bg-pos: ${t.bgPos || "0 0"};
+            --card-back-border: ${t.border};
+            --card-back-accent: ${t.accent};
+            --card-back-text: ${t.text};
+          }
+        `;
+    }).join("\n");
 }
 
 function getPlayerCardBackKey(playerName) {
@@ -119,28 +104,75 @@ function getPlayerCardBackKey(playerName) {
     return cleanName ? `${CARD_BACK_STORAGE_KEY}:${cleanName}` : CARD_BACK_STORAGE_KEY;
 }
 
-function getSavedCardBackSlug(playerName = myName) {
+function applyCardBackTheme(slug) {
+    const themes = window.CARD_BACK_THEMES || [];
+    if (!themes.length) return;
+
+    const matched = themes.find(t => t.slug === slug) || themes[0];
+    document.body.dataset.cardBack = matched.slug;
+
+    try {
+        localStorage.setItem(CARD_BACK_STORAGE_KEY, matched.slug);
+        const playerKey = getPlayerCardBackKey();
+        if (playerKey !== CARD_BACK_STORAGE_KEY) {
+            localStorage.setItem(playerKey, matched.slug);
+        }
+    } catch (_) {}
+
+    document.querySelectorAll("[data-card-back-option]").forEach(el => {
+        const isSelected = el.dataset.cardBackOption === matched.slug;
+        el.classList.toggle("active", isSelected);
+        el.setAttribute("aria-pressed", String(isSelected));
+    });
+
+    document.querySelectorAll("select[data-card-back-select], #cardBackList, #lobbyCardBackSelect").forEach(selectEl => {
+        if (selectEl.tagName === "SELECT" && selectEl.value !== matched.slug) {
+            selectEl.value = matched.slug;
+        }
+    });
+}
+
+function clearSavedCardBackStorage(playerName = "") {
+    try {
+        localStorage.removeItem(CARD_BACK_STORAGE_KEY);
+        const cleanName = String(playerName || myName || "").trim();
+        if (cleanName) {
+            localStorage.removeItem(getPlayerCardBackKey(cleanName));
+        }
+        for (let i = localStorage.length - 1; i >= 0; i--) {
+            const key = localStorage.key(i);
+            if (key && key.startsWith(`${CARD_BACK_STORAGE_KEY}:`)) {
+                localStorage.removeItem(key);
+            }
+        }
+    } catch (_) {}
+}
+
+function getSavedCardBackSlug(playerName = "") {
     const themes = window.CARD_BACK_THEMES || [];
     if (!themes.length) return null;
 
-    try {
-        const playerSlug = localStorage.getItem(getPlayerCardBackKey(playerName));
-        if (playerSlug && themes.some(t => t.slug === playerSlug)) {
-            return playerSlug;
-        }
-    } catch (_) {}
-
-    try {
-        const globalSlug = localStorage.getItem(CARD_BACK_STORAGE_KEY);
-        if (globalSlug && themes.some(t => t.slug === globalSlug)) {
-            return globalSlug;
-        }
-    } catch (_) {}
+    const cleanName = String(playerName || myName || "").trim();
+    if (cleanName) {
+        try {
+            const perPlayerSlug = localStorage.getItem(getPlayerCardBackKey(cleanName));
+            if (perPlayerSlug && themes.some(t => t.slug === perPlayerSlug)) {
+                return perPlayerSlug;
+            }
+        } catch (_) {}
+    }
 
     const bodySlug = document.body?.dataset?.cardBack;
     if (bodySlug && themes.some(t => t.slug === bodySlug)) {
         return bodySlug;
     }
+
+    try {
+        const storedSlug = localStorage.getItem(CARD_BACK_STORAGE_KEY);
+        if (storedSlug && themes.some(t => t.slug === storedSlug)) {
+            return storedSlug;
+        }
+    } catch (_) {}
 
     return null;
 }
@@ -149,28 +181,17 @@ function getInitialCardBackSlug() {
     const themes = window.CARD_BACK_THEMES || [];
     if (!themes.length) return null;
 
-    const shouldPreserve = Boolean(preserveCardBackOnNextConnect);
-    preserveCardBackOnNextConnect = false;
-
-    if (shouldPreserve) {
+    if (preserveCardBackOnNextConnect) {
         return getSavedCardBackSlug() || themes[0].slug;
     }
 
-    return themes[0].slug;
+    return getSavedCardBackSlug() || themes[0].slug;
 }
 
 function renderCardBackList(container) {
     const themes = window.CARD_BACK_THEMES || [];
     injectCardBackStyles(themes);
     if (!container) return;
-
-    const savedSlug = (() => {
-        try {
-            return localStorage.getItem(CARD_BACK_STORAGE_KEY);
-        } catch (_) {
-            return null;
-        }
-    })();
 
     const initialSlug = getInitialCardBackSlug();
 
@@ -212,44 +233,80 @@ function renderLobbyCardBackPicker() {
     injectCardBackStyles(themes);
     container.innerHTML = "";
     container.style.display = "flex";
+    container.style.flexDirection = "column";
     container.style.alignItems = "center";
     container.style.justifyContent = "center";
-    container.style.gap = "12px";
+    container.style.gap = "8px";
+    container.style.width = "100%";
 
-    const currentSlug = getInitialCardBackSlug() || themes[0].slug;
+    const initialSlug = getInitialCardBackSlug() || themes[0].slug;
+    let currentIdx = Math.max(0, themes.findIndex(t => t.slug === initialSlug));
+
+    const controlsRow = document.createElement("div");
+    controlsRow.style.display = "flex";
+    controlsRow.style.alignItems = "center";
+    controlsRow.style.justifyContent = "space-between";
+    controlsRow.style.gap = "6px";
+    controlsRow.style.width = "100%";
+
+    const prevBtn = document.createElement("button");
+    prevBtn.type = "button";
+    prevBtn.innerText = "◀";
+    prevBtn.title = "Previous card back";
+    prevBtn.style.background = "rgba(255, 255, 255, 0.08)";
+    prevBtn.style.color = "#e8ece9";
+    prevBtn.style.border = "1px solid rgba(255, 255, 255, 0.22)";
+    prevBtn.style.borderRadius = "6px";
+    prevBtn.style.padding = "5px 9px";
+    prevBtn.style.fontSize = "12px";
+    prevBtn.style.lineHeight = "1";
+    prevBtn.style.cursor = "pointer";
+    prevBtn.style.flexShrink = "0";
+
+    const labelEl = document.createElement("span");
+    labelEl.id = "lobbyCardBackLabel";
+    labelEl.style.flex = "1";
+    labelEl.style.textAlign = "center";
+    labelEl.style.fontSize = "12px";
+    labelEl.style.fontWeight = "700";
+    labelEl.style.color = "#fff";
+    labelEl.style.lineHeight = "1.2";
+
+    const nextBtn = document.createElement("button");
+    nextBtn.type = "button";
+    nextBtn.innerText = "▶";
+    nextBtn.title = "Next card back";
+    nextBtn.style.background = "rgba(255, 255, 255, 0.08)";
+    nextBtn.style.color = "#e8ece9";
+    nextBtn.style.border = "1px solid rgba(255, 255, 255, 0.22)";
+    nextBtn.style.borderRadius = "6px";
+    nextBtn.style.padding = "5px 9px";
+    nextBtn.style.fontSize = "12px";
+    nextBtn.style.lineHeight = "1";
+    nextBtn.style.cursor = "pointer";
+    nextBtn.style.flexShrink = "0";
+
     const previewCard = document.createElement("div");
     previewCard.className = "opponent-mini-back";
-    previewCard.style.width = "36px";
-    previewCard.style.height = "52px";
+    previewCard.style.width = "54px";
+    previewCard.style.height = "78px";
     previewCard.style.marginLeft = "0";
     previewCard.style.flexShrink = "0";
 
-    const select = document.createElement("select");
-    select.id = "lobbyCardBackSelect";
-    select.style.padding = "8px 12px";
-    select.style.borderRadius = "6px";
-    select.style.border = "1px solid rgba(241, 196, 15, 0.55)";
-    select.style.background = "rgba(10, 32, 25, 0.92)";
-    select.style.color = "#fff";
-    select.style.fontSize = "14px";
-    select.style.fontWeight = "700";
-    select.style.cursor = "pointer";
+    const syncCycle = (delta) => {
+        currentIdx = (currentIdx + delta + themes.length) % themes.length;
+        const chosen = themes[currentIdx];
+        labelEl.innerText = formatCardBackLabel(chosen);
+        selectMyLobbyCardBack(chosen.slug);
+    };
 
-    themes.forEach(theme => {
-        const opt = document.createElement("option");
-        opt.value = theme.slug;
-        opt.textContent = formatCardBackLabel(theme);
-        if (theme.slug === currentSlug) opt.selected = true;
-        select.appendChild(opt);
-    });
+    prevBtn.onclick = () => syncCycle(-1);
+    nextBtn.onclick = () => syncCycle(1);
 
-    select.addEventListener("change", () => {
-        selectMyLobbyCardBack(select.value);
-    });
-
-    container.appendChild(previewCard);
-    container.appendChild(select);
-    selectMyLobbyCardBack(select.value);
+    labelEl.innerText = formatCardBackLabel(themes[currentIdx]);
+    controlsRow.append(prevBtn, labelEl, nextBtn);
+    container.append(controlsRow, previewCard);
+    selectMyLobbyCardBack(themes[currentIdx].slug);
 }
 
 function selectMyLobbyCardBack(slug) {
@@ -270,6 +327,351 @@ function selectMyLobbyCardBack(slug) {
     }
 }
 /* END Card Back Section */
+
+/* Card Front Section */
+const CARD_FRONT_STORAGE_KEY = "cardFrontTheme";
+let preserveCardFrontOnNextConnect = false;
+
+function resetCardFrontToFirst() {
+    const themes = window.CARD_FRONT_THEMES || [];
+    if (!themes.length) return;
+    const firstSlug = themes[0].slug;
+    preserveCardFrontOnNextConnect = false;
+    applyCardFrontTheme(firstSlug);
+    const lobbySelect = document.getElementById("lobbyCardFrontSelect");
+    if (lobbySelect) {
+        lobbySelect.value = firstSlug;
+    }
+}
+
+function formatCardFrontLabel(theme) {
+    if (theme.label) return theme.label;
+    return theme.slug
+        .split("-")
+        .map(w => w.charAt(0).toUpperCase() + w.slice(1))
+        .join(" ");
+}
+
+function getPlayerCardFrontKey(playerName) {
+    const cleanName = String(playerName || myName || "").trim();
+    return cleanName ? `${CARD_FRONT_STORAGE_KEY}:${cleanName}` : CARD_FRONT_STORAGE_KEY;
+}
+
+function clearSavedCardFrontStorage(playerName = "") {
+    try {
+        localStorage.removeItem(CARD_FRONT_STORAGE_KEY);
+        const cleanName = String(playerName || myName || "").trim();
+        if (cleanName) {
+            localStorage.removeItem(getPlayerCardFrontKey(cleanName));
+        }
+        for (let i = localStorage.length - 1; i >= 0; i--) {
+            const key = localStorage.key(i);
+            if (key && key.startsWith(`${CARD_FRONT_STORAGE_KEY}:`)) {
+                localStorage.removeItem(key);
+            }
+        }
+    } catch (_) {}
+    if (document.body?.dataset) {
+        delete document.body.dataset.cardFront;
+    }
+}
+
+function getSavedCardFrontSlug(playerName = "") {
+    const themes = window.CARD_FRONT_THEMES || [];
+    if (!themes.length) return null;
+
+    const cleanName = String(playerName || myName || "").trim();
+    if (cleanName) {
+        try {
+            const perPlayerSlug = localStorage.getItem(getPlayerCardFrontKey(cleanName));
+            if (perPlayerSlug && themes.some(t => t.slug === perPlayerSlug)) {
+                return perPlayerSlug;
+            }
+        } catch (_) {}
+    }
+
+    const bodySlug = document.body?.dataset?.cardFront;
+    if (bodySlug && themes.some(t => t.slug === bodySlug)) {
+        return bodySlug;
+    }
+
+    try {
+        const storedSlug = localStorage.getItem(CARD_FRONT_STORAGE_KEY);
+        if (storedSlug && themes.some(t => t.slug === storedSlug)) {
+            return storedSlug;
+        }
+    } catch (_) {}
+
+    return null;
+}
+
+function getInitialCardFrontSlug() {
+    const themes = window.CARD_FRONT_THEMES || [];
+    if (!themes.length) return null;
+
+    if (preserveCardFrontOnNextConnect) {
+        return getSavedCardFrontSlug() || themes[0].slug;
+    }
+
+    return getSavedCardFrontSlug() || themes[0].slug;
+}
+
+function getActiveCardFrontTheme() {
+    const themes = window.CARD_FRONT_THEMES || [];
+    if (!themes.length) {
+        return {
+            slug: "classic",
+            bg: "#ffffff",
+            border: "#718093",
+            frame: "rgba(113, 128, 147, 0.45)",
+            wildBg: "#fff9db",
+            wildBorder: "#f1c40f",
+            wildFrame: "rgba(212, 160, 23, 0.45)",
+            inkBlack: "#1e272e",
+            inkRed: "#d63031"
+        };
+    }
+
+    const slug = getSavedCardFrontSlug();
+    return themes.find(t => t.slug === slug) || themes[0];
+}
+
+function injectCardFrontStyles(themes = window.CARD_FRONT_THEMES || []) {
+    let styleEl = document.getElementById("card-front-theme-styles");
+    if (!styleEl) {
+        styleEl = document.createElement("style");
+        styleEl.id = "card-front-theme-styles";
+        document.head.appendChild(styleEl);
+    }
+
+    styleEl.textContent = themes.map((t, idx) => {
+        const selector = idx === 0
+            ? `:root, body[data-card-front="${t.slug}"]`
+            : `body[data-card-front="${t.slug}"]`;
+
+        return `
+          ${selector} {
+            --card-front-bg: ${t.bg};
+            --card-front-border: ${t.border};
+            --card-front-frame: ${t.frame};
+            --card-front-divider: ${t.divider || "linear-gradient(90deg, transparent, rgba(168, 152, 122, 0.34), transparent)"};
+            --card-front-ink-black: ${t.inkBlack};
+            --card-front-ink-red: ${t.inkRed};
+            --card-front-ink-joker: ${t.inkJoker || t.inkBlack};
+            --card-front-wild-bg: ${t.wildBg};
+            --card-front-wild-border: ${t.wildBorder};
+            --card-front-wild-frame: ${t.wildFrame || "rgba(212, 160, 23, 0.45)"};
+          }
+        `;
+    }).join("\n");
+}
+
+function applyCardFrontTheme(slug) {
+    const themes = window.CARD_FRONT_THEMES || [];
+    if (!themes.length) return;
+
+    const matched = themes.find(t => t.slug === slug) || themes[0];
+    if (document.body) {
+        document.body.dataset.cardFront = matched.slug;
+    }
+
+    try {
+        localStorage.setItem(CARD_FRONT_STORAGE_KEY, matched.slug);
+        const playerKey = getPlayerCardFrontKey();
+        if (playerKey !== CARD_FRONT_STORAGE_KEY) {
+            localStorage.setItem(playerKey, matched.slug);
+        }
+    } catch (_) {}
+
+    document.querySelectorAll("[data-card-front-option]").forEach(el => {
+        const isSelected = el.dataset.cardFrontOption === matched.slug;
+        el.classList.toggle("active", isSelected);
+        el.setAttribute("aria-pressed", String(isSelected));
+    });
+
+    document.querySelectorAll("select[data-card-front-select], #cardFrontList, #lobbyCardFrontSelect").forEach(selectEl => {
+        if (selectEl.tagName === "SELECT" && selectEl.value !== matched.slug) {
+            selectEl.value = matched.slug;
+        }
+    });
+
+    const labelEl = document.getElementById("lobbyCardFrontLabel");
+    if (labelEl) {
+        labelEl.innerText = formatCardFrontLabel(matched);
+    }
+
+    const isDark = matched.slug === "midnight-slate";
+    const pip = isDark ? "♥" : "♠";
+    const ink = isDark ? matched.inkRed : matched.inkBlack;
+
+    document.querySelectorAll("[data-card-front-preview]").forEach((el) => {
+        el.style.width = "54px";
+        el.style.height = "78px";
+        el.style.borderRadius = "7px";
+        el.style.backgroundColor = matched.bg;
+        el.style.backgroundImage = "none";
+        el.style.border = `2px solid ${matched.border}`;
+        el.style.color = ink;
+        el.style.display = "flex";
+        el.style.flexDirection = "column";
+        el.style.justifyContent = "space-between";
+        el.style.padding = "4px";
+        el.style.boxSizing = "border-box";
+        el.style.boxShadow = "0 2px 6px rgba(0, 0, 0, 0.28)";
+        el.style.flexShrink = "0";
+        el.style.userSelect = "none";
+
+        el.innerHTML = `
+          <div style="width: 100%; height: 100%; border: 1px solid ${matched.frame}; border-radius: 4px; padding: 3px 4px; box-sizing: border-box; display: flex; flex-direction: column; justify-content: space-between; background: transparent; color: ${ink};">
+            <div style="display: flex; flex-direction: column; align-items: flex-start; line-height: 1; font-weight: 800; font-size: 12px; color: ${ink};">
+              <span>A</span>
+              <span style="font-size: 11px; color: ${ink};">${pip}</span>
+            </div>
+            <div style="align-self: center; font-size: 18px; line-height: 1; color: ${ink};">${pip}</div>
+          </div>
+        `;
+    });
+
+    if (isLaydownActive && lastKnownState) {
+        renderInlineSlots();
+    }
+}
+
+function renderCardFrontList(container) {
+    const themes = window.CARD_FRONT_THEMES || [];
+    injectCardFrontStyles(themes);
+    if (!container) return;
+
+    const initialSlug = getInitialCardFrontSlug();
+
+    if (container.tagName === "SELECT") {
+        container.dataset.cardFrontSelect = "true";
+        container.innerHTML = "";
+
+        themes.forEach(theme => {
+            const opt = document.createElement("option");
+            opt.value = theme.slug;
+            opt.textContent = formatCardFrontLabel(theme);
+            container.appendChild(opt);
+        });
+
+        container.addEventListener("change", () => applyCardFrontTheme(container.value));
+    } else {
+        container.innerHTML = "";
+
+        themes.forEach(theme => {
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.dataset.cardFrontOption = theme.slug;
+            btn.textContent = formatCardFrontLabel(theme);
+            btn.addEventListener("click", () => applyCardFrontTheme(theme.slug));
+            container.appendChild(btn);
+        });
+    }
+
+    if (initialSlug) {
+        applyCardFrontTheme(initialSlug);
+    }
+}
+
+function renderLobbyCardFrontPicker() {
+    const container = document.getElementById("lobbyCardFrontList");
+    const themes = window.CARD_FRONT_THEMES || [];
+    if (!container || !themes.length) return;
+
+    injectCardFrontStyles(themes);
+    container.innerHTML = "";
+    container.style.display = "flex";
+    container.style.flexDirection = "column";
+    container.style.alignItems = "center";
+    container.style.justifyContent = "center";
+    container.style.gap = "8px";
+    container.style.width = "100%";
+
+    const initialSlug = getInitialCardFrontSlug() || themes[0].slug;
+    let currentIdx = Math.max(0, themes.findIndex(t => t.slug === initialSlug));
+
+    const controlsRow = document.createElement("div");
+    controlsRow.style.display = "flex";
+    controlsRow.style.alignItems = "center";
+    controlsRow.style.justifyContent = "space-between";
+    controlsRow.style.gap = "6px";
+    controlsRow.style.width = "100%";
+
+    const prevBtn = document.createElement("button");
+    prevBtn.type = "button";
+    prevBtn.innerText = "◀";
+    prevBtn.title = "Previous card front";
+    prevBtn.style.background = "rgba(255, 255, 255, 0.08)";
+    prevBtn.style.color = "#e8ece9";
+    prevBtn.style.border = "1px solid rgba(255, 255, 255, 0.22)";
+    prevBtn.style.borderRadius = "6px";
+    prevBtn.style.padding = "5px 9px";
+    prevBtn.style.fontSize = "12px";
+    prevBtn.style.lineHeight = "1";
+    prevBtn.style.cursor = "pointer";
+    prevBtn.style.flexShrink = "0";
+
+    const labelEl = document.createElement("span");
+    labelEl.id = "lobbyCardFrontLabel";
+    labelEl.style.flex = "1";
+    labelEl.style.textAlign = "center";
+    labelEl.style.fontSize = "12px";
+    labelEl.style.fontWeight = "700";
+    labelEl.style.color = "#fff";
+    labelEl.style.lineHeight = "1.2";
+
+    const nextBtn = document.createElement("button");
+    nextBtn.type = "button";
+    nextBtn.innerText = "▶";
+    nextBtn.title = "Next card front";
+    nextBtn.style.background = "rgba(255, 255, 255, 0.08)";
+    nextBtn.style.color = "#e8ece9";
+    nextBtn.style.border = "1px solid rgba(255, 255, 255, 0.22)";
+    nextBtn.style.borderRadius = "6px";
+    nextBtn.style.padding = "5px 9px";
+    nextBtn.style.fontSize = "12px";
+    nextBtn.style.lineHeight = "1";
+    nextBtn.style.cursor = "pointer";
+    nextBtn.style.flexShrink = "0";
+
+    const previewCard = document.createElement("div");
+    previewCard.setAttribute("data-card-front-preview", "true");
+
+    const syncCycle = (delta) => {
+        currentIdx = (currentIdx + delta + themes.length) % themes.length;
+        const chosen = themes[currentIdx];
+        labelEl.innerText = formatCardFrontLabel(chosen);
+        selectMyLobbyCardFront(chosen.slug);
+    };
+
+    prevBtn.onclick = () => syncCycle(-1);
+    nextBtn.onclick = () => syncCycle(1);
+
+    labelEl.innerText = formatCardFrontLabel(themes[currentIdx]);
+    controlsRow.append(prevBtn, labelEl, nextBtn);
+    container.append(controlsRow, previewCard);
+    selectMyLobbyCardFront(themes[currentIdx].slug);
+}
+
+function selectMyLobbyCardFront(slug) {
+    const themes = window.CARD_FRONT_THEMES || [];
+    if (!themes.length) return;
+
+    const matched = themes.find(t => t.slug === slug) || themes[0];
+    applyCardFrontTheme(matched.slug);
+
+    document.querySelectorAll("#lobbyCardFrontList [data-card-front-option]").forEach(btn => {
+        const active = btn.dataset.cardFrontOption === matched.slug;
+        btn.classList.toggle("active", active);
+        btn.setAttribute("aria-pressed", String(active));
+    });
+
+    if (typeof sendAction === "function") {
+        sendAction("SET_CARD_FRONT", { cardFront: matched.slug });
+    }
+}
+/* END Card Front Section */
 
 /* Game Info Functions */
 function openGameInfoModal(state) {
@@ -610,19 +1012,14 @@ function runOneByOneDealAnimation(state, dealQueue, perPlayerCount) {
         if (dealStepIndex >= dealQueue.length) {
             isDealSequenceRunning = false;
             activeDealSequenceTimer = null;
-            dealAnimFinishedAtMs = Date.now() + 350;
+            dealAnimFinishedAtMs = 0;
             revealedDealSeq = seq;
-
-            activeDealSequenceTimer = setTimeout(() => {
-                activeDealSequenceTimer = null;
-                dealAnimFinishedAtMs = 0;
-                document
-                    .querySelectorAll(".deal-preview-card, .deal-preview-fan")
-                    .forEach((el) => el.remove());
-                if (typeof renderGameCurrentState === "function") {
-                    renderGameCurrentState();
-                }
-            }, 360);
+            document
+                .querySelectorAll(".deal-preview-card, .deal-preview-fan")
+                .forEach((el) => el.remove());
+            if (typeof renderGameCurrentState === "function") {
+                renderGameCurrentState();
+            }
             return;
         }
 
@@ -717,8 +1114,15 @@ function attachPlayerStamp(targetPlayerName, kind) {
     stamp.innerText = text;
 
     if (targetPlayerName === myName) {
-        const handZoneEl = document.getElementById("my-hand") || document.querySelector(".player-zone");
-        if (handZoneEl) handZoneEl.appendChild(stamp);
+        const handEl = document.getElementById("my-hand");
+        const hostEl = (handEl && handEl.parentElement) ? handEl.parentElement : document.querySelector(".player-zone");
+        if (hostEl) {
+            if (getComputedStyle(hostEl).position === "static") {
+                hostEl.style.position = "relative";
+            }
+            hostEl.style.overflow = "hidden";
+            hostEl.appendChild(stamp);
+        }
     } else {
         const targetPod = document.querySelector(`.opponent-pod[data-player-name="${CSS.escape(targetPlayerName)}"]`);
         const targetNameAnchor = targetPod ? (targetPod.querySelector(".player-pill") || targetPod) : null;
@@ -761,7 +1165,6 @@ function syncDealCardBacks(playerName, dealtCount, totalCardsPerPlayer) {
         for (let i = 0; i < safeCount; i++) {
             const cardBackEl = document.createElement("div");
             cardBackEl.className = "card deck-back deal-preview-card";
-            cardBackEl.innerText = "DECK";
             if (i > 0) {
                 cardBackEl.style.marginLeft = "-50px";
             }
@@ -995,6 +1398,225 @@ document.addEventListener("drag", handleDragMoveVisual, true);
 document.addEventListener("dragover", handleDragMoveVisual, true);
 document.addEventListener("drop", removeFloatingCardGhost, true);
 document.addEventListener("dragend", removeFloatingCardGhost, true);
+
+/* Discard History Functions */
+function extractDiscardPileList(state) {
+    if (!state) return null;
+    const candidates = [
+        state.discard_pile,
+        state.discard,
+        state.discards,
+        state.pile,
+        state.discard_stack,
+        state.discard_cards
+    ];
+    for (const candidate of candidates) {
+        if (Array.isArray(candidate)) {
+            return candidate;
+        }
+    }
+    return null;
+}
+
+let lastSeenPileTopKey = null;
+
+function getCardIdentityKey(card) {
+    if (!card || card.value === undefined || card.suit === undefined) return null;
+    const normSuit = card.suit === "♡" ? "♥" : (card.suit === "♢" ? "♦" : card.suit);
+    const normVal = card.value === "T" ? "10" : card.value;
+    return `${normVal}|${normSuit}`;
+}
+
+function removeTopCardFromDiscardHistory(card) {
+    if (!Array.isArray(discardHistory) || discardHistory.length === 0) return;
+
+    if (!card) {
+        discardHistory.pop();
+        return;
+    }
+
+    const targetKey = getCardIdentityKey(card);
+    const lastIdx = discardHistory.length - 1;
+    const lastKey = getCardIdentityKey(discardHistory[lastIdx]);
+
+    if (!targetKey || !lastKey || targetKey === lastKey) {
+        discardHistory.pop();
+    }
+}
+
+function syncDiscardHistoryWithState(state) {
+    if (!state || state.status !== "PLAYING") return;
+
+    const pileList = extractDiscardPileList(state);
+    if (pileList) {
+        discardHistory = pileList
+            .filter(c => c && c.value !== undefined && c.suit !== undefined)
+            .slice(-15)
+            .map(c => ({ value: c.value, suit: c.suit }));
+        const top = discardHistory[discardHistory.length - 1];
+        lastSeenPileTopKey = top ? getCardIdentityKey(top) : null;
+        return;
+    }
+
+    const pileTopCard = state.pile_top || null;
+    const prevTopCard = prevPileTopForAnim || null;
+    const prevTopKey = getCardIdentityKey(prevTopCard);
+    const currTopKey = getCardIdentityKey(pileTopCard);
+
+    let aPlayerGainedCard = false;
+    if (prevCardCountsForAnim && prevCardCountsForAnim.size > 0 && state.players) {
+        for (const [pName, prevCount] of prevCardCountsForAnim.entries()) {
+            const currCount = state.players[pName]?.card_count ?? 0;
+            if (currCount > prevCount) {
+                aPlayerGainedCard = true;
+                break;
+            }
+        }
+    }
+
+    const topCardWasRemoved =
+        prevTopKey !== null &&
+        currTopKey !== prevTopKey &&
+        (aPlayerGainedCard || state.recent_event?.kind === "BOUGHT");
+
+    if (topCardWasRemoved) {
+        removeTopCardFromDiscardHistory(prevTopCard);
+        lastSeenPileTopKey = currTopKey;
+        return;
+    }
+
+    if (!pileTopCard) {
+        discardHistory = [];
+        lastSeenPileTopKey = null;
+        return;
+    }
+
+    if (lastSeenPileTopKey === null) {
+        lastSeenPileTopKey = currTopKey;
+        discardHistory = [{ value: pileTopCard.value, suit: pileTopCard.suit }];
+        return;
+    }
+
+    if (currTopKey === lastSeenPileTopKey) {
+        return;
+    }
+
+    lastSeenPileTopKey = currTopKey;
+    discardHistory.push({ value: pileTopCard.value, suit: pileTopCard.suit });
+    if (discardHistory.length > 15) {
+        discardHistory.shift();
+    }
+}
+
+function hideDiscardHistoryStrip() {
+    discardHistoryOpen = false;
+    if (discardLongPressTimer) {
+        clearTimeout(discardLongPressTimer);
+        discardLongPressTimer = null;
+    }
+    const strip = document.getElementById("discard-history-strip");
+    if (strip) {
+        strip.remove();
+    }
+}
+
+function finishDiscardHold() {
+    discardPointerDownPos = null;
+    if (discardLongPressTimer) {
+        clearTimeout(discardLongPressTimer);
+        discardLongPressTimer = null;
+    }
+    if (discardHistoryOpen) {
+        hideDiscardHistoryStrip();
+    }
+}
+
+function getMaxDiscardSpreadShift(cardCount) {
+    const stepPx = 34;
+    const totalSpan = Math.max(0, (cardCount - 1) * stepPx);
+    return Math.max(0, totalSpan - 120);
+}
+
+function updateDiscardSpreadVisual(strip, scrubOffsetPx = discardSpreadScrollOffset) {
+    if (!strip) return;
+    const cards = Array.from(strip.querySelectorAll(".discard-spread-card"));
+    if (!cards.length) return;
+
+    const stepPx = 34;
+    const maxShift = getMaxDiscardSpreadShift(cards.length);
+    const clampedOffset = Math.max(0, Math.min(maxShift, scrubOffsetPx));
+    discardSpreadScrollOffset = clampedOffset;
+
+    cards.forEach((cardEl, idx) => {
+        const xPos = idx * stepPx - clampedOffset;
+        cardEl.style.left = `${Math.round(xPos)}px`;
+        cardEl.style.transform = "translateY(0px) scale(1)";
+        cardEl.style.zIndex = String(idx + 1);
+    });
+}
+
+function showDiscardHistoryStrip(pileContainer) {
+    if (!pileContainer) return;
+    hideDiscardHistoryStrip();
+
+    if (!Array.isArray(discardHistory) || discardHistory.length < 2) {
+        return;
+    }
+
+    const priorCards = discardHistory.slice(0, -1);
+    if (priorCards.length === 0) return;
+
+    discardHistoryOpen = true;
+    suppressNextDiscardClick = true;
+
+    const strip = document.createElement("div");
+    strip.id = "discard-history-strip";
+    strip.style.cssText = [
+        "position: fixed",
+        "z-index: 1800",
+        "height: 112px",
+        "width: 210px",
+        "max-width: calc(100vw - 24px)",
+        "padding-top: 12px",
+        "overflow: hidden",
+        "pointer-events: none",
+        "background: transparent",
+        "border: none",
+        "box-shadow: none"
+    ].join(";");
+
+    const orderedHistory = priorCards.slice().reverse();
+    orderedHistory.forEach((c) => {
+        const isRed = (c.suit === "♥" || c.suit === "♦" || c.suit === "♡" || c.suit === "♢");
+        const isWild = isWildCard(c);
+        const cardEl = document.createElement("div");
+        cardEl.className = `playing-card meld-size discard-spread-card ${isRed ? "red" : ""} ${isWild ? "wild" : ""} ${isJokerCard(c) ? "joker-card" : ""}`;
+        cardEl.style.position = "absolute";
+        cardEl.style.top = "12px";
+        cardEl.style.margin = "0";
+        cardEl.style.pointerEvents = "none";
+        cardEl.style.transition = "transform 120ms ease, left 120ms ease";
+        cardEl.style.boxShadow = "0 8px 18px rgba(0, 0, 0, 0.45)";
+        cardEl.innerHTML = buildPlayingCardInnerHTML(c, false);
+        strip.appendChild(cardEl);
+    });
+
+    document.body.appendChild(strip);
+
+    const rect = pileContainer.getBoundingClientRect();
+    const stripWidth = strip.offsetWidth || 210;
+    const idealLeft = rect.right + 6;
+    const left = Math.max(8, Math.min(window.innerWidth - stripWidth - 8, idealLeft));
+    const top = Math.max(8, Math.min(window.innerHeight - 120, rect.top - 8));
+    strip.style.left = `${Math.round(left)}px`;
+    strip.style.top = `${Math.round(top)}px`;
+
+    updateDiscardSpreadVisual(strip, discardSpreadScrollOffset);
+}
+
+window.addEventListener("pointerup", finishDiscardHold);
+window.addEventListener("pointercancel", finishDiscardHold);
+/* END Discard History Functions */
 
 // --- Web Audio Tabletop Sound Effects ---
 let audioCtx = null;
@@ -1550,119 +2172,107 @@ function fitHandRowToContainer(handContainer) {
     if (!handContainer) return;
 
     const clusters = Array.from(handContainer.querySelectorAll(".hand-group-cluster"));
-    const newGroupZone = handContainer.querySelector(".hand-new-group-zone");
     const allCards = Array.from(handContainer.querySelectorAll(".playing-card"));
     if (allCards.length === 0) return;
 
-    // 1. Reset to full natural CSS sizes
+    const manyGroups = clusters.length >= 7;
+    const tightGroups = clusters.length >= 10;
+
     handContainer.style.display = "flex";
-    handContainer.style.flexWrap = "nowrap";
-    handContainer.style.alignItems = "flex-start";
+    handContainer.style.flexWrap = "wrap";
     handContainer.style.justifyContent = "center";
-    handContainer.style.gap = "8px";
-    handContainer.style.paddingLeft = "0px";
-    handContainer.style.paddingRight = "0px";
-
-    clusters.forEach((cluster) => {
-        cluster.style.flex = "0 0 auto";
-        cluster.style.minWidth = "0";
-        cluster.style.padding = "";
-        cluster.style.gap = "";
-        cluster.style.background = "";
-        cluster.style.borderColor = "";
-        cluster.style.boxShadow = "";
-        const handle = cluster.querySelector(".hand-group-drag-handle");
-        if (handle) {
-            handle.style.opacity = "";
-            handle.style.fontSize = "";
-            handle.style.lineHeight = "";
-        }
-    });
-
-    allCards.forEach((card) => {
-        card.style.width = "";
-        card.style.height = "";
-        card.style.marginLeft = "";
-        card.style.fontSize = "";
-        card.querySelectorAll(".card-rank").forEach((rankEl) => {
-            rankEl.style.whiteSpace = "";
-        });
-    });
-
-    if (newGroupZone) {
-        newGroupZone.style.flex = "0 0 auto";
-        newGroupZone.style.width = "";
-        newGroupZone.style.height = "";
-        newGroupZone.style.marginTop = "";
-        newGroupZone.style.padding = "";
-        newGroupZone.style.minWidth = "0";
-        newGroupZone.style.fontSize = "";
-    }
-
-    const parentWidth = handContainer.parentElement
-        ? handContainer.parentElement.clientWidth
-        : window.innerWidth;
-    const availableWidth = Math.max(280, (handContainer.clientWidth || parentWidth || window.innerWidth) - 16);
-    const naturalWidth = handContainer.scrollWidth;
-
-    if (naturalWidth <= availableWidth) {
-        return;
-    }
-
-    // 2. Compute exact scale factor from actual rendered width vs available width
-    const scale = Math.min(1, availableWidth / naturalWidth);
-    const baseCardWidth = allCards[0].offsetWidth || 72;
-    const baseCardHeight = allCards[0].offsetHeight || 104;
-    const aspectRatio = baseCardHeight / Math.max(1, baseCardWidth);
-
-    const cardWidth = Math.max(36, Math.floor(baseCardWidth * scale));
-    const cardHeight = Math.round(cardWidth * aspectRatio);
-    const gap = Math.max(2, Math.floor(8 * scale));
-    const overlapRatio = 0.34;
-    const manySingletons = clusters.length >= 8;
-
-    handContainer.style.gap = `${gap}px`;
+    handContainer.style.alignItems = "flex-start";
+    handContainer.style.alignContent = "flex-start";
+    handContainer.style.gap = tightGroups ? "4px 5px" : "6px 8px";
+    handContainer.style.overflowX = "hidden";
+    handContainer.style.overflowY = "visible";
 
     clusters.forEach((cluster) => {
         const rowCards = Array.from(cluster.querySelectorAll(".playing-card"));
         const isSingleton = rowCards.length === 1;
-        const handle = cluster.querySelector(".hand-group-drag-handle");
 
-        if (manySingletons && isSingleton) {
-            cluster.style.padding = "2px";
-            cluster.style.background = "transparent";
-            cluster.style.borderColor = "transparent";
-            cluster.style.boxShadow = "none";
-            if (handle) {
-                handle.style.opacity = "0.45";
-                handle.style.fontSize = "9px";
-                handle.style.lineHeight = "1";
-            }
-        } else {
-            cluster.style.padding = `${Math.max(2, Math.round(5 * scale))}px`;
-        }
+        cluster.style.flex = "0 0 auto";
+        cluster.style.padding = (manyGroups && isSingleton) ? "2px" : "4px";
 
+        const overlapPx = tightGroups ? 34 : (manyGroups ? 28 : 20);
         rowCards.forEach((card, idx) => {
-            card.style.width = `${cardWidth}px`;
-            card.style.height = `${cardHeight}px`;
-            card.style.fontSize = `${Math.max(0.72, scale).toFixed(2)}em`;
-            if (idx > 0) {
-                card.style.marginLeft = `-${Math.round(cardWidth * overlapRatio)}px`;
-            }
-            card.querySelectorAll(".card-rank").forEach((rankEl) => {
-                rankEl.style.whiteSpace = "nowrap";
-            });
+            card.style.width = "";
+            card.style.height = "";
+            card.style.fontSize = "";
+            card.style.marginLeft = idx > 0 ? `-${overlapPx}px` : "0px";
         });
     });
 
-    if (newGroupZone) {
-        const baseNgWidth = newGroupZone.offsetWidth || 69;
-        newGroupZone.style.width = `${Math.max(40, Math.floor(baseNgWidth * scale))}px`;
-        newGroupZone.style.height = `${cardHeight + 6}px`;
-        newGroupZone.style.marginTop = "2px";
-        newGroupZone.style.padding = "3px 2px";
-        newGroupZone.style.fontSize = `${Math.max(9, Math.round(11 * Math.max(0.8, scale)))}px`;
+    const controlsEl = document.getElementById("player-controls-container");
+    const myPlayer = lastKnownState?.players?.[myName];
+    const notLaidDown = !Boolean(myPlayer && myPlayer.has_laid_down);
+
+    const uniqueRowTops = [];
+    clusters.forEach((cl) => {
+        const top = Math.round(cl.getBoundingClientRect().top);
+        if (!uniqueRowTops.some(t => Math.abs(t - top) <= 20)) {
+            uniqueRowTops.push(top);
+        }
+    });
+
+    const needsTwoRows = notLaidDown && uniqueRowTops.length > 1;
+
+    handContainer.style.height = "auto";
+    handContainer.style.minHeight = needsTwoRows ? "210px" : "126px";
+    handContainer.style.maxHeight = "none";
+    handContainer.style.overflow = "visible";
+
+    if (controlsEl) {
+        controlsEl.style.position = "relative";
+        controlsEl.style.zIndex = "5";
+        controlsEl.style.transition = "margin-top 180ms ease";
+        controlsEl.style.marginTop = needsTwoRows ? "-14px" : "0px";
+        controlsEl.style.transform = "translateY(0px)";
     }
+}
+
+let pendingNewGroup = false;
+
+function normalizeHandGroups() {
+    if (!Array.isArray(handGroups)) {
+        handGroups = [];
+        return;
+    }
+    handGroups = handGroups
+        .filter(grp => Array.isArray(grp) && grp.length > 0)
+        .map(grp => Array.from(new Set(grp)));
+}
+
+function handleNewGroupAction() {
+    const hand = (lastKnownState && lastKnownState.players && lastKnownState.players[myName] && lastKnownState.players[myName].hand) || [];
+    if (selectedIndices.size > 0) {
+        const keysToMove = [];
+        const sortedIndices = Array.from(selectedIndices).sort((a, b) => a - b);
+        for (const idx of sortedIndices) {
+            const k = cardInstanceKeys[idx] || (hand[idx] ? cardKey(hand[idx]) : null);
+            if (k && !keysToMove.includes(k)) {
+                keysToMove.push(k);
+            }
+        }
+        if (keysToMove.length > 0) {
+            for (const grp of handGroups) {
+                for (let i = grp.length - 1; i >= 0; i--) {
+                    if (keysToMove.includes(grp[i])) {
+                        grp.splice(i, 1);
+                    }
+                }
+            }
+            handGroups.push(keysToMove);
+            normalizeHandGroups();
+            pendingNewGroup = false;
+            selectedIndices.clear();
+            renderGameCurrentState();
+        }
+        return;
+    }
+
+    pendingNewGroup = !pendingNewGroup;
+    renderGameCurrentState();
 }
 
 function getTargetSlotInRow(rowEl, clientX, draggedKey) {
@@ -1681,8 +2291,8 @@ function getTargetSlotInRow(rowEl, clientX, draggedKey) {
 
     for (let i = 0; i < others.length; i++) {
         const rect = others[i].getBoundingClientRect();
-        const midpoint = rect.left + rect.width / 2;
-        if (x < midpoint) {
+        const visibleMidpoint = rect.left + Math.min(rect.width, 46) * 0.5;
+        if (x < visibleMidpoint) {
             return i;
         }
     }
@@ -1706,45 +2316,77 @@ function updateReorderShiftPreview(rowEl, clientX, draggedKey) {
         lastHandDragClientX = clientX;
     }
 
-    const allCards = Array.from(rowEl.querySelectorAll(".playing-card"));
-    const others = allCards.filter(el => el.dataset.cardKey !== draggedKey);
+    if (getComputedStyle(rowEl).position === "static") {
+        rowEl.style.position = "relative";
+    }
+
+    const others = Array.from(rowEl.querySelectorAll(".playing-card"))
+        .filter(el => el.dataset.cardKey !== draggedKey);
     const nextIdx = getTargetSlotInRow(rowEl, lastHandDragClientX, draggedKey);
     reorderInsertIndex = nextIdx;
 
-    // Clear any leftover transforms so cards never bounce during dragover
-    document.querySelectorAll(".playing-card").forEach((el) => {
-        el.classList.remove("shift-left", "shift-right");
-        if (!el.classList.contains("dragging-hidden-slot")) {
-            el.style.transform = "";
-        }
-    });
-
-    let marker = document.querySelector(".hand-insert-marker");
+    let marker = rowEl.querySelector(".hand-insert-marker");
     if (!marker) {
         marker = document.createElement("div");
         marker.className = "hand-insert-marker";
-        marker.style.cssText = [
-            "width: 4px",
-            "min-height: 78px",
-            "height: 100%",
-            "background: #f1c40f",
-            "box-shadow: 0 0 10px rgba(241, 196, 15, 0.85)",
-            "border-radius: 999px",
-            "flex: 0 0 4px",
-            "pointer-events: none",
-            "align-self: stretch"
-        ].join(";");
+        rowEl.appendChild(marker);
     }
 
-    const refNode = nextIdx < others.length
-        ? others[nextIdx]
-        : (others.length > 0 ? others[others.length - 1].nextSibling : null);
-
-    if (marker.parentNode !== rowEl || marker.nextSibling !== refNode) {
-        rowEl.insertBefore(marker, refNode);
+    const rowRect = rowEl.getBoundingClientRect();
+    let targetPageX;
+    if (others.length === 0) {
+        targetPageX = rowRect.left + rowRect.width / 2;
+    } else if (nextIdx <= 0) {
+        targetPageX = others[0].getBoundingClientRect().left - 4;
+    } else if (nextIdx >= others.length) {
+        targetPageX = others[others.length - 1].getBoundingClientRect().right + 4;
+    } else {
+        const prevRect = others[nextIdx - 1].getBoundingClientRect();
+        const currRect = others[nextIdx].getBoundingClientRect();
+        targetPageX = prevRect.right <= currRect.left
+            ? (prevRect.right + currRect.left) / 2
+            : currRect.left - 2;
     }
+
+    const localLeft = Math.max(2, Math.min(rowRect.width - 2, targetPageX - rowRect.left));
+    marker.style.cssText = [
+        "position: absolute",
+        `left: ${Math.round(localLeft)}px`,
+        "top: 6px",
+        "width: 4px",
+        "height: 84px",
+        "transform: translateX(-50%)",
+        "background: #f1c40f",
+        "box-shadow: 0 0 10px rgba(241, 196, 15, 0.95)",
+        "border-radius: 999px",
+        "pointer-events: none",
+        "z-index: 60"
+    ].join(";");
 }
 /* END Cards Shifting during Reorder */
+
+function getHandIndicesForGroup(groupIdx, hand) {
+    if (
+        groupIdx === null ||
+        groupIdx === undefined ||
+        !Array.isArray(hand) ||
+        !Array.isArray(handGroups[groupIdx])
+    ) {
+        return [];
+    }
+
+    const keyToIdx = new Map();
+    hand.forEach((c, idx) => {
+        const k = cardInstanceKeys[idx] || cardKey(c);
+        if (!keyToIdx.has(k)) {
+            keyToIdx.set(k, idx);
+        }
+    });
+
+    return handGroups[groupIdx]
+        .map(k => keyToIdx.get(k))
+        .filter(idx => typeof idx === "number" && idx >= 0 && idx < hand.length);
+}
 
 function syncHandGroupsWithHand(hand) {
     if (!Array.isArray(hand)) {
@@ -1784,6 +2426,7 @@ function syncHandGroupsWithHand(hand) {
     }
 
     const leftover = nextKeys.filter((k) => !placed.has(k));
+
     if (keptGroups.length === 0) {
         handGroups = leftover.length > 0 ? [leftover] : [];
     } else {
@@ -2521,6 +3164,11 @@ function chooseWildPlacementSplit(cards, labelPrefix, extraWilds) {
             };
         }
 
+        const inlineLaydownEl = document.getElementById("inline-laydown-container");
+        if (inlineLaydownEl) {
+            inlineLaydownEl.style.display = "none";
+        }
+
         const cleanup = (result) => {
             modal.style.display = "none";
             highBtn.onclick = null;
@@ -2528,6 +3176,9 @@ function chooseWildPlacementSplit(cards, labelPrefix, extraWilds) {
             if (resetBtn) resetBtn.onclick = null;
             submitBtn.onclick = null;
             cancelBtn.onclick = null;
+            if (typeof renderGameCurrentState === "function") {
+                renderGameCurrentState();
+            }
             resolve(result);
         };
 
@@ -2545,6 +3196,13 @@ function chooseWildPlacementSplit(cards, labelPrefix, extraWilds) {
         updateUI();
         modal.style.display = "flex";
     });
+}
+
+function isWildPlacementModalOpen() {
+    const wildModal = document.getElementById("wild-placement-modal");
+    if (!wildModal) return false;
+    const style = window.getComputedStyle(wildModal);
+    return style.display !== "none" && style.visibility !== "hidden";
 }
 
 async function resolveWildPlacementsForRun(cards, labelPrefix) {
@@ -2600,7 +3258,10 @@ function simulateRunAfterReclaim(existingCards, playedCards) {
     for (let i = 0; i < existingCards.length; i++) {
         if (isWildCard(existingCards[i])) {
             const slotRank = firstNwVal + (firstNwIdx - i);
-            wildSlotIndexMap.set(slotRank, i);
+            // Aces are high (14) — never map a wild slot above 14
+            if (slotRank <= 14) {
+                wildSlotIndexMap.set(slotRank, i);
+            }
         }
     }
 
@@ -2608,7 +3269,7 @@ function simulateRunAfterReclaim(existingCards, playedCards) {
     for (const pCard of (playedCards || [])) {
         const pVal = getRunCardValue(pCard);
         const pSuit = String(pCard.suit ?? "").trim().toLowerCase();
-        if (!isWildCard(pCard) && pSuit === targetSuit && pVal !== undefined) {
+        if (pVal !== undefined && pVal <= 14 && !isWildCard(pCard) && pSuit === targetSuit) {
             if (wildSlotIndexMap.has(pVal)) {
                 reclaimedIndices.add(wildSlotIndexMap.get(pVal));
                 wildSlotIndexMap.delete(pVal);
@@ -2704,6 +3365,7 @@ function renderInlineSlots() {
     }
 
     const myData = (lastKnownState && lastKnownState.players) ? lastKnownState.players[myName] : {};
+    const activeFront = getActiveCardFrontTheme();
     let globalSlotCounter = 0;
 
     structure.forEach((contractGroupInfo, meldIdx) => {
@@ -2758,21 +3420,28 @@ function renderInlineSlots() {
                 const isRed = (c.suit === "♥" || c.suit === "♦" || c.suit === "♡" || c.suit === "♢");
                 const isWild = isWildCard(c);
                 const labelVal = c.value === "T" ? "10" : c.value;
-                if (isWild) {
-                    slot.style.background = "#fff9db";
-                    slot.style.color = isRed ? "#d63031" : "#222";
-                    slot.style.border = "1px solid #f1c40f";
-                } else {
-                    slot.style.background = isRed ? "#fff" : "#2f3640";
-                    slot.style.color = isRed ? "#e74c3c" : "#f5f6fa";
-                    slot.style.border = "1px solid #718093";
-                }
+                const slotSuit = c.suit === "♡" ? "♥" : (c.suit === "♢" ? "♦" : c.suit);
+
+                const inkColor = isWild
+                    ? (activeFront.inkBlack || (isRed ? "#d63031" : "#222"))
+                    : (isRed ? (activeFront.inkRed || "#e74c3c") : (activeFront.inkBlack || "#f5f6fa"));
+
+                slot.style.background = isWild
+                    ? (activeFront.wildBg || "#fff9db")
+                    : (activeFront.bg || (isRed ? "#fff" : "#2f3640"));
+                slot.style.border = isWild
+                    ? `1px solid ${activeFront.wildBorder || "#f1c40f"}`
+                    : `1px solid ${activeFront.border || "#718093"}`;
+                slot.style.boxShadow = activeFront.frame
+                    ? `inset 0 0 0 1px ${activeFront.frame}`
+                    : "none";
+                slot.style.color = inkColor;
                 slot.style.flexDirection = "column";
                 slot.style.fontWeight = "bold";
-                const slotSuit = c.suit === "♡" ? "♥" : (c.suit === "♢" ? "♦" : c.suit);
+
                 slot.innerHTML = isJokerCard(c)
-                    ? `<div style="font-size:9px;">JOKER</div>`
-                    : `<div style="font-size:9px;">${labelVal}</div><div style="font-size:14px;">${slotSuit}</div>`;
+                    ? `<div style="font-size:9px; color:${inkColor};">JOKER</div>`
+                    : `<div style="font-size:9px; color:${inkColor};">${labelVal}</div><div style="font-size:14px; color:${inkColor};">${slotSuit}</div>`;
 
                 slot.title = "Click to return this card to your hand";
                 slot.onclick = (e) => {
@@ -2790,17 +3459,10 @@ function renderInlineSlots() {
         meldGroup.appendChild(slotsRow);
 
         meldGroup.ondragover = (e) => {
-            if (activeDraggedFromIndex !== null) {
+            if (activeDraggedFromIndex !== null || activeDraggedGroupIdx !== null) {
                 e.preventDefault();
                 meldGroup.style.borderColor = "#2ecc71";
                 meldGroup.style.background = "rgba(46, 204, 113, 0.14)";
-            }
-        };
-
-        meldGroup.ondragleave = (e) => {
-            if (!meldGroup.contains(e.relatedTarget)) {
-                meldGroup.style.borderColor = "rgba(241, 196, 15, 0.3)";
-                meldGroup.style.background = "rgba(255,255,255,0.05)";
             }
         };
 
@@ -2810,11 +3472,16 @@ function renderInlineSlots() {
             meldGroup.style.borderColor = "rgba(241, 196, 15, 0.3)";
             meldGroup.style.background = "rgba(255,255,255,0.05)";
 
-            if (activeDraggedFromIndex === null || activeDraggedFromIndex === undefined) return;
-
-            let indicesToAssign = selectedIndices.has(activeDraggedFromIndex)
-                ? Array.from(selectedIndices).sort((a, b) => a - b)
-                : [activeDraggedFromIndex];
+            let indicesToAssign = [];
+            if (activeDraggedGroupIdx !== null && activeDraggedGroupIdx !== undefined) {
+                indicesToAssign = getHandIndicesForGroup(activeDraggedGroupIdx, myData.hand || []);
+            } else if (activeDraggedFromIndex !== null && activeDraggedFromIndex !== undefined) {
+                indicesToAssign = selectedIndices.has(activeDraggedFromIndex)
+                    ? Array.from(selectedIndices).sort((a, b) => a - b)
+                    : [activeDraggedFromIndex];
+            } else {
+                return;
+            }
 
             const alreadyAssigned = new Set(Object.values(assignedHandIndices));
             indicesToAssign = indicesToAssign.filter(idx => !alreadyAssigned.has(idx));
@@ -2829,11 +3496,19 @@ function renderInlineSlots() {
 
             selectedIndices.clear();
             activeDraggedFromIndex = null;
+            activeDraggedGroupIdx = null;
             activeDraggedCardKey = null;
             renderGameCurrentState();
 
             if (overflowCount > 0) {
                 alert(`${groupType} ${meldIdx + 1} only has ${meldSize} slots (${emptySlots.length} open). ${overflowCount} extra card${overflowCount === 1 ? "" : "s"} stayed in your hand.`);
+            }
+        };
+
+        meldGroup.ondragleave = (e) => {
+            if (!meldGroup.contains(e.relatedTarget)) {
+                meldGroup.style.borderColor = "rgba(241, 196, 15, 0.3)";
+                meldGroup.style.background = "rgba(255,255,255,0.05)";
             }
         };
 
@@ -3002,6 +3677,7 @@ function resetClientGameState() {
     handGroups = [];
     cardInstanceKeys = [];
     visibleGroupsWithOrigIdx = [];
+    pendingAutoNewGroupKeys = [];
     activeDraggedCardKey = null;
     activeDraggedFromIndex = null;
     activeDraggedGroupIdx = null;
@@ -3025,6 +3701,21 @@ function resetClientGameState() {
     dealAnimFinishedAtMs = 0;
     revealedDealSeq = null;
 
+    discardHistory = [];
+    discardHistoryOpen = false;
+    suppressNextDiscardClick = false;
+    discardPointerDownPos = null;
+    discardSpreadScrollOffset = 0;
+    activeDiscardPileEl = null;
+    lastSyncedPileTop = null;
+    lastSeenPileTopKey = null;
+    if (discardLongPressTimer) {
+        clearTimeout(discardLongPressTimer);
+        discardLongPressTimer = null;
+    }
+    const existingStrip = document.getElementById("discard-history-strip");
+    if (existingStrip) existingStrip.remove();
+
     if (stampClearTimer) {
         clearTimeout(stampClearTimer);
         stampClearTimer = null;
@@ -3034,7 +3725,18 @@ function resetClientGameState() {
 }
 
 function startNewGameLobby() {
-    preserveCardBackOnNextConnect = true;
+    const activeBackSlug = getSavedCardBackSlug() || document.body?.dataset?.cardBack || null;
+    preserveCardBackOnNextConnect = Boolean(activeBackSlug);
+    if (activeBackSlug) {
+        document.body.dataset.cardBack = activeBackSlug;
+    }
+
+    const activeFrontSlug = getSavedCardFrontSlug() || document.body?.dataset?.cardFront || null;
+    preserveCardFrontOnNextConnect = Boolean(activeFrontSlug);
+    if (activeFrontSlug) {
+        document.body.dataset.cardFront = activeFrontSlug;
+    }
+
     if (ws && ws.readyState === WebSocket.OPEN) {
         sendAction("NEW_GAME");
     }
@@ -3052,6 +3754,8 @@ function startNewGameLobby() {
 
     myName = "";
     resetClientGameState();
+    clearSavedCardBackStorage();
+    clearSavedCardFrontStorage();
 
     const setupEl = document.getElementById("setup");
     const gameEl = document.getElementById("game");
@@ -3124,6 +3828,13 @@ function connect() {
             }
             preserveCardBackOnNextConnect = false;
         }
+        if (preserveCardFrontOnNextConnect) {
+            const activeFrontSlug = getSavedCardFrontSlug(candidateName);
+            if (activeFrontSlug && typeof sendAction === "function") {
+                sendAction("SET_CARD_FRONT", { cardFront: activeFrontSlug });
+            }
+            preserveCardFrontOnNextConnect = false;
+        }
 
         if (statusEl) {
             const muteLabel = isMuted ? "🔇 Muted" : "🔊 Sound On";
@@ -3185,12 +3896,24 @@ function connect() {
     ws.onclose = (event) => {
         if (rejectedByServer) {
             preserveCardBackOnNextConnect = false;
+            clearSavedCardBackStorage(candidateName);
+            resetCardBackToFirst();
+
+            preserveCardFrontOnNextConnect = false;
+            clearSavedCardFrontStorage(candidateName);
+            resetCardFrontToFirst();
+
             if (statusEl) {
                 statusEl.textContent = "Name unavailable — enter a different name to join.";
             }
             return;
         }
-        preserveCardBackOnNextConnect = true;
+        if (!preserveCardBackOnNextConnect) {
+            clearSavedCardBackStorage(candidateName);
+        }
+        if (!preserveCardFrontOnNextConnect) {
+            clearSavedCardFrontStorage(candidateName);
+        }
         if (statusEl) {
             statusEl.textContent = `Disconnected (code ${event.code}). Refresh or rejoin to reconnect.`;
         }
@@ -3352,7 +4075,9 @@ function renderRoundEndScreen(state) {
         deltaBadge.style.color = "#f1c40f";
         deltaBadge.style.opacity = "0";
         deltaBadge.style.transition = "opacity 0.35s ease";
-        deltaBadge.innerText = entry.went_out ? "OUT" : `+${entry.round_points}`;
+        deltaBadge.innerText = entry.went_out
+            ? "OUT"
+            : (entry.round_points >= 0 ? `+${entry.round_points}` : `${entry.round_points}`);
 
         const scoreSpan = document.createElement("span");
         scoreSpan.style.fontSize = "18px";
@@ -3421,6 +4146,26 @@ function openDetailedScoresModal() {
     const sortedStandings = [...summary.standings].sort((a, b) => a.new_score - b.new_score);
     const numRounds = summary.round_number;
 
+    const explicitWinnersByRound = summary.round_winners || {};
+    const minScoreByRound = {};
+
+    for (let r = 0; r < numRounds; r++) {
+        const roundNum = r + 1;
+        if (explicitWinnersByRound[roundNum] || explicitWinnersByRound[String(roundNum)]) {
+            continue;
+        }
+        let minVal = Infinity;
+        sortedStandings.forEach((entry) => {
+            const val = (history[entry.name] || [])[r];
+            if (typeof val === "number" && Number.isFinite(val) && val <= 0) {
+                if (val < minVal) minVal = val;
+            }
+        });
+        if (Number.isFinite(minVal)) {
+            minScoreByRound[r] = minVal;
+        }
+    }
+
     let html = `<table style="width:100%; border-collapse:collapse; text-align:center; font-size:14px; color:#fff;">
         <thead>
             <tr style="background:#2f3640; border-bottom:2px solid #f1c40f;">
@@ -3437,8 +4182,18 @@ function openDetailedScoresModal() {
             <td style="padding:10px; text-align:left; font-weight:bold;">#${idx + 1} ${entry.name}</td>`;
 
         for (let r = 0; r < numRounds; r++) {
+            const roundNum = r + 1;
             const pts = playerHistory[r] !== undefined ? playerHistory[r] : "-";
-            html += `<td style="padding:10px;">${pts}</td>`;
+            const explicitWinner = explicitWinnersByRound[roundNum] ?? explicitWinnersByRound[String(roundNum)];
+            const isRoundWinner = explicitWinner
+                ? explicitWinner === entry.name
+                : (typeof pts === "number" && minScoreByRound[r] !== undefined && pts === minScoreByRound[r]);
+
+            const cellStyle = isRoundWinner
+                ? "padding:10px; color:#f1c40f; font-weight:800;"
+                : "padding:10px;";
+
+            html += `<td style="${cellStyle}">${pts}</td>`;
         }
         html += `<td style="padding:10px; font-weight:bold; color:#2ecc71;">${entry.new_score}</td></tr>`;
     });
@@ -3566,8 +4321,10 @@ function renderGame(state) {
             pregameAnim.spinEndsAtMs = 0;
             pregameAnim.rowElements.clear();
         }
-        const cardBackPicker = document.getElementById("lobby-card-back-picker");
-        if (cardBackPicker) cardBackPicker.style.display = "";
+        const cardsPicker = document.getElementById("lobby-cards-picker");
+        if (cardsPicker) cardsPicker.style.display = "block";
+        if (typeof renderLobbyCardBackPicker === "function") renderLobbyCardBackPicker();
+        if (typeof renderLobbyCardFrontPicker === "function") renderLobbyCardFrontPicker();
 
         const serverOrder = (state.player_order && state.player_order.length > 0)
             ? state.player_order.filter(n => state.players && state.players[n])
@@ -3765,6 +4522,8 @@ function renderGame(state) {
             wheelContainer.style.display = "none";
             countdownDisplay.style.display = "none";
             readyBtn.style.display = "block";
+            const cardsPicker = document.getElementById("lobby-cards-picker");
+            if (cardsPicker) cardsPicker.style.display = "block";
             subtitle.innerText = "Game will begin when all players are Ready!";
             renderLobbyRows(pregameAnim.currentOrder, false);
 
@@ -3780,8 +4539,8 @@ function renderGame(state) {
             readyBtn.style.display = "none";
             wheelContainer.style.display = "block";
             countdownDisplay.style.display = "none";
-            const cardBackPicker = document.getElementById("lobby-card-back-picker");
-            if (cardBackPicker) cardBackPicker.style.display = "none";
+            const cardsPicker = document.getElementById("lobby-cards-picker");
+            if (cardsPicker) cardsPicker.style.display = "none";
             if (subtitle) {
                 subtitle.innerText = "All players ready! Determining turn order...";
             }
@@ -3875,8 +4634,8 @@ function renderGame(state) {
         else if (state.status === "COUNTDOWN") {
             wheelContainer.style.display = "block";
             readyBtn.style.display = "none";
-            const cardBackPicker = document.getElementById("lobby-card-back-picker");
-            if (cardBackPicker) cardBackPicker.style.display = "none";
+            const cardsPicker = document.getElementById("lobby-cards-picker");
+            if (cardsPicker) cardsPicker.style.display = "none";
 
             const spinningNameEl = document.getElementById("spinning-name");
             const spinStillRunning = pregameAnim.spinEndsAtMs && Date.now() < pregameAnim.spinEndsAtMs && !pregameAnim.starterAnnounced;
@@ -3916,6 +4675,18 @@ function renderGame(state) {
             }
         }
         else if (state.status === "ROUND_COUNTDOWN") {
+            const handEl = document.getElementById("my-hand");
+            if (handEl) {
+                handEl.innerHTML = "";
+                handEl.classList.add("deal-hidden");
+            }
+            liveDealtCountsByPlayer = new Map();
+            activeDealSeq = null;
+            dealStepIndex = 0;
+            isDealSequenceRunning = false;
+            revealedDealSeq = null;
+            document.querySelectorAll(".deal-preview-card, .deal-preview-fan").forEach(el => el.remove());
+
             const nextRoundNum = state.current_round
                 ? Number(state.current_round)
                 : ((state.round_summary && state.round_summary.round_number)
@@ -3928,8 +4699,8 @@ function renderGame(state) {
                 const nextRoundCdSec = Number(state.timings?.next_round_countdown_seconds) || 3;
                 playShuffleRiffle(nextRoundCdSec);
             }
-            const cardBackPicker = document.getElementById("lobby-card-back-picker");
-            if (cardBackPicker) cardBackPicker.style.display = "none";
+            const cardsPicker = document.getElementById("lobby-cards-picker");
+            if (cardsPicker) cardsPicker.style.display = "none";
             isSpinningActive = false;
             wheelContainer.style.display = "none";
             readyBtn.style.display = "none";
@@ -4120,6 +4891,8 @@ function renderGame(state) {
     const handContainer = document.getElementById("my-hand");
 
     if (isPreDeal) {
+        liveDealtCountsByPlayer = new Map();
+        document.querySelectorAll(".deal-preview-card, .deal-preview-fan").forEach(el => el.remove());
         if (turnBanner) turnBanner.style.display = "none";
         if (deckPileWrapper && deckPileWrapper !== activeGameBoard) {
             deckPileWrapper.style.display = "none";
@@ -4128,13 +4901,12 @@ function renderGame(state) {
         }
         if (discardContainer) discardContainer.style.display = "none";
         if (handContainer) {
-            if (isDealSequenceRunning || awaitingEvalOpen || state.status === "DEALING" || state.status === "MINIGAME") {
-                handContainer.classList.add("deal-hidden");
-            } else {
-                handContainer.classList.remove("deal-hidden");
-            }
+            handContainer.innerHTML = "";
+            handContainer.classList.add("deal-hidden");
         }
     } else {
+        liveDealtCountsByPlayer = new Map();
+        document.querySelectorAll(".deal-preview-card, .deal-preview-fan").forEach(el => el.remove());
         if (turnBanner) turnBanner.style.display = "";
         if (deckPileWrapper && deckPileWrapper !== activeGameBoard) {
             deckPileWrapper.style.display = "";
@@ -4142,10 +4914,11 @@ function renderGame(state) {
             deckCardEl.style.display = "";
         }
         if (discardContainer) discardContainer.style.display = "";
-        if (handContainer) {
+        if (handContainer && !isDealSequenceRunning) {
             handContainer.classList.remove("deal-hidden");
         }
     }
+
 
     const deckCountEl = document.getElementById("deck-count");
     if (deckCountEl) deckCountEl.innerText = state.deck_count;
@@ -4193,6 +4966,11 @@ function renderGame(state) {
         if (lastAnimatedDealKey !== dealCompletionKey) {
             lastAnimatedDealKey = dealCompletionKey;
             evalWindowOpenedForDeal = Boolean(evalWindow.open);
+            isDealSequenceRunning = true;
+            if (handContainer) {
+                handContainer.innerHTML = "";
+                handContainer.classList.add("deal-hidden");
+            }
             const dealQueue = buildDealQueue(state, cardsPerPlayer);
             requestAnimationFrame(() => {
                 runOneByOneDealAnimation(state, dealQueue, cardsPerPlayer);
@@ -4226,7 +5004,7 @@ function renderGame(state) {
 
         if (canPlayOnTableNow) {
             meldGroup.ondragover = (e) => {
-                if (activeDraggedFromIndex !== null) {
+                if (activeDraggedFromIndex !== null || activeDraggedGroupIdx !== null) {
                     e.preventDefault();
                     meldGroup.style.outline = "2px dashed #2ecc71";
                     meldGroup.style.outlineOffset = "4px";
@@ -4234,17 +5012,24 @@ function renderGame(state) {
                     meldGroup.style.background = "rgba(46, 204, 113, 0.14)";
                 }
             };
-            meldGroup.ondragleave = (e) => {
-                if (!meldGroup.contains(e.relatedTarget)) {
-                    meldGroup.style.outline = isTablePlayActive ? "2px dashed #2ecc71" : "none";
-                    meldGroup.style.background = "transparent";
-                }
-            };
+
             meldGroup.ondrop = async (e) => {
                 e.preventDefault();
                 e.stopPropagation();
                 meldGroup.style.outline = "none";
                 meldGroup.style.background = "transparent";
+
+                if (activeDraggedGroupIdx !== null && activeDraggedGroupIdx !== undefined) {
+                    const groupIndices = getHandIndicesForGroup(activeDraggedGroupIdx, myPlayerObj.hand || []);
+                    activeDraggedGroupIdx = null;
+                    activeDraggedFromIndex = null;
+                    activeDraggedCardKey = null;
+                    if (groupIndices.length === 0) return;
+
+                    selectedIndices = new Set(groupIndices);
+                    await playSelectedOnMeld(ownerName, meldIdx);
+                    return;
+                }
 
                 if (activeDraggedFromIndex === null || activeDraggedFromIndex === undefined) return;
 
@@ -4256,6 +5041,12 @@ function renderGame(state) {
                 activeDraggedCardKey = null;
 
                 await playSelectedOnMeld(ownerName, meldIdx);
+            };
+            meldGroup.ondragleave = (e) => {
+                if (!meldGroup.contains(e.relatedTarget)) {
+                    meldGroup.style.outline = isTablePlayActive ? "2px dashed #2ecc71" : "none";
+                    meldGroup.style.background = "transparent";
+                }
             };
         }
 
@@ -4366,12 +5157,20 @@ function renderGame(state) {
         if (!isPreDeal && !isDealVisualPhase && pData.table && pData.table.length > 0) {
             const oppMeldsWrap = document.createElement("div");
             oppMeldsWrap.className = "opponent-melds-list";
+            oppMeldsWrap.style.display = "flex";
+            oppMeldsWrap.style.flexDirection = "row";
+            oppMeldsWrap.style.flexWrap = "wrap";
+            oppMeldsWrap.style.justifyContent = "center";
+            oppMeldsWrap.style.alignItems = "flex-start";
+            oppMeldsWrap.style.gap = "6px 8px";
+            oppMeldsWrap.style.marginTop = "4px";
             pData.table.forEach((meldObj, meldIdx) => {
-                oppMeldsWrap.appendChild(buildMeldCardElement(name, meldObj, meldIdx));
+                const meldEl = buildMeldCardElement(name, meldObj, meldIdx);
+                meldEl.style.flex = "0 0 auto";
+                oppMeldsWrap.appendChild(meldEl);
             });
             pod.appendChild(oppMeldsWrap);
         }
-
         const targetSeatId = seatPlan[idx % seatPlan.length];
         const seatEl = document.getElementById(targetSeatId);
         if (seatEl) {
@@ -4380,28 +5179,81 @@ function renderGame(state) {
     });
 
     if (discardContainer && !isPreDeal) {
+        if (state.status === "PLAYING") {
+            syncDiscardHistoryWithState(state);
+        }
+        activeDiscardPileEl = discardContainer;
+
+        const canDrawFromPileNow = !(
+            isRoundOutPause ||
+            isDealVisualPhase ||
+            evalWindow.open ||
+            (!isMyTurn && buyWindow.open) ||
+            Boolean(state.discard_blocked && isMyTurn && myData && !myData.has_drawn)
+        );
+
         if (state.pile_top) {
             const c = state.pile_top;
             const isRed = (c.suit === "♥" || c.suit === "♦" || c.suit === "♡" || c.suit === "♢");
             const isWild = isWildCard(c);
             const jokerClass = isJokerCard(c) ? "joker-card" : "";
             const inner = buildPlayingCardInnerHTML(c, false);
-            if (isRoundOutPause || isDealVisualPhase || evalWindow.open) {
-                discardContainer.innerHTML = `
-                    <div class="playing-card ${isRed ? 'red' : ''} ${isWild ? 'wild' : ''} ${jokerClass}" style="opacity:0.65; cursor:not-allowed;" title="${isRoundOutPause ? "Round ended" : (isDealVisualPhase ? "Dealing cards..." : `Evaluating hands (${evalWindow.remaining_seconds}s)`)}">
-                        ${inner}
-                    </div>
-                `;
-            } else {
-                discardContainer.innerHTML = `
-                    <div class="playing-card ${isRed ? 'red' : ''} ${isWild ? 'wild' : ''} ${jokerClass}" onclick="sendAction('DRAW_FROM_PILE')" title="Click to pick up discard">
-                        ${inner}
-                    </div>
-                `;
-            }
+
+            discardContainer.innerHTML = `
+                <div class="playing-card ${isRed ? 'red' : ''} ${isWild ? 'wild' : ''} ${jokerClass}" style="${canDrawFromPileNow ? '' : 'opacity:0.65; cursor:default;'}" title="${canDrawFromPileNow ? 'Click to pick up discard (hold to view history)' : 'Hold to view previous discards'}">
+                    ${inner}
+                </div>
+            `;
         } else {
             discardContainer.innerHTML = `<div class="card empty-slot">Empty</div>`;
         }
+
+        discardContainer.style.touchAction = "none";
+
+        discardContainer.onpointerdown = (e) => {
+            if (e.button !== undefined && e.button !== 0) return;
+            discardPointerDownPos = { x: e.clientX, y: e.clientY };
+            suppressNextDiscardClick = false;
+            if (discardLongPressTimer) clearTimeout(discardLongPressTimer);
+            discardLongPressTimer = setTimeout(() => {
+                showDiscardHistoryStrip(activeDiscardPileEl || discardContainer);
+            }, 300);
+        };
+
+        discardContainer.onpointermove = (e) => {
+            if (discardHistoryOpen) return;
+            if (!discardPointerDownPos) return;
+            const dx = e.clientX - discardPointerDownPos.x;
+            const dy = e.clientY - discardPointerDownPos.y;
+            if (Math.hypot(dx, dy) > 8 && discardLongPressTimer) {
+                clearTimeout(discardLongPressTimer);
+                discardLongPressTimer = null;
+            }
+        };
+
+        discardContainer.onwheel = (e) => {
+            if (!discardHistoryOpen) return;
+            e.preventDefault();
+            const strip = document.getElementById("discard-history-strip");
+            if (!strip) return;
+            const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+            updateDiscardSpreadVisual(strip, discardSpreadScrollOffset + delta * 0.6);
+        };
+
+        discardContainer.onpointerup = finishDiscardHold;
+        discardContainer.onpointercancel = finishDiscardHold;
+
+        discardContainer.onclick = (e) => {
+            if (suppressNextDiscardClick) {
+                suppressNextDiscardClick = false;
+                e.preventDefault();
+                e.stopPropagation();
+                return;
+            }
+            if (canDrawFromPileNow && state.pile_top) {
+                sendAction("DRAW_FROM_PILE");
+            }
+        };
 
         const isMyTurnToDraw =
             state.status === "PLAYING" &&
@@ -4480,8 +5332,18 @@ function renderGame(state) {
 
     const controlsContainer = document.getElementById("player-controls-container");
     controlsContainer.innerHTML = "";
+    controlsContainer.style.position = "relative";
+    controlsContainer.style.zIndex = "120";
     controlsContainer.style.gap = "10px";
     controlsContainer.style.flexWrap = "wrap";
+    controlsContainer.style.overflow = "visible";
+
+    const playerZone = controlsContainer.closest(".player-zone");
+    if (playerZone) {
+        playerZone.style.position = "relative";
+        playerZone.style.zIndex = "110";
+        playerZone.style.overflow = "visible";
+    }
 
     const myBuysRemaining = myData.buys_remaining ?? 3;
     const amIInterested = interestedList.includes(myName);
@@ -4493,9 +5355,32 @@ function renderGame(state) {
     const statusMsgEl = document.getElementById("status-msg");
     if (statusMsgEl) {
         statusMsgEl.innerHTML = `Connected as <strong style="color:#f1c40f;">${myName}</strong> | Buys Left: <strong style="color:#2ecc71;">${myBuysRemaining}</strong>${(!isPreDeal && !isDealVisualPhase && buyWindow.open && amIInterested) ? ` <span class="buy-flag">🚩 Wants to Buy</span>` : ""}${inlineMuteBtnHtml}`;
+
+        let newGroupBtn = document.getElementById("new-group-btn");
+        if (!newGroupBtn) {
+            newGroupBtn = document.createElement("button");
+            newGroupBtn.id = "new-group-btn";
+            newGroupBtn.type = "button";
+            newGroupBtn.onclick = handleNewGroupAction;
+        }
+        newGroupBtn.innerText = selectedIndices.size > 0
+            ? `+ New Group (${selectedIndices.size})`
+            : (pendingNewGroup ? "+ Click Card for New Group" : "+ New Group");
+        newGroupBtn.style.cssText = `margin-left:8px; padding:3px 10px; font-size:12px; font-weight:700; background:rgba(241,196,15,0.16); color:#f1c40f; border:1px solid rgba(241,196,15,0.65); border-radius:999px; cursor:pointer; vertical-align:middle; display:${(!isPreDeal && !isDealVisualPhase) ? "inline-block" : "none"};`;
+        statusMsgEl.appendChild(newGroupBtn);
     }
 
-    if (isHandStillDealing) {
+    if (isPreDeal || isDealSequenceRunning) {
+        if (turnBanner && isPreDeal) turnBanner.style.display = "none";
+        if (deckPileWrapper && isPreDeal) {
+            if (deckPileWrapper !== activeGameBoard) {
+                deckPileWrapper.style.display = "none";
+            } else if (deckCardEl) {
+                deckCardEl.style.display = "none";
+            }
+        }
+        if (discardContainer && isPreDeal) discardContainer.style.display = "none";
+
         const inlineContainer = document.getElementById("inline-laydown-container");
         const meldsBoard = document.getElementById("melds-board");
         const myMeldsBoard = document.getElementById("my-melds-board");
@@ -4504,12 +5389,26 @@ function renderGame(state) {
         if (myMeldsBoard) myMeldsBoard.style.display = "none";
 
         if (handContainer) {
+            handContainer.classList.remove("deal-hidden");
             syncDealCardBacks(myName, liveDealtCountsByPlayer.get(myName) ?? 0, cardsPerPlayer);
         }
+
         return;
+    } else if (handContainer) {
+        handContainer.classList.remove("deal-hidden");
     }
 
     if (isPreDeal || isDealVisualPhase) {
+        if (turnBanner && isPreDeal) turnBanner.style.display = "none";
+        if (deckPileWrapper && isPreDeal) {
+            if (deckPileWrapper !== activeGameBoard) {
+                deckPileWrapper.style.display = "none";
+            } else if (deckCardEl) {
+                deckCardEl.style.display = "none";
+            }
+        }
+        if (discardContainer && isPreDeal) discardContainer.style.display = "none";
+
         const inlineContainer = document.getElementById("inline-laydown-container");
         const meldsBoard = document.getElementById("melds-board");
         const myMeldsBoard = document.getElementById("my-melds-board");
@@ -4517,10 +5416,14 @@ function renderGame(state) {
         if (meldsBoard) meldsBoard.style.display = "none";
         if (myMeldsBoard) myMeldsBoard.style.display = "none";
 
-        if (isDealVisualPhase && handContainer) {
+        if (handContainer) {
+            handContainer.classList.remove("deal-hidden");
             syncDealCardBacks(myName, liveDealtCountsByPlayer.get(myName) ?? 0, cardsPerPlayer);
         }
+
         return;
+    } else if (handContainer) {
+        handContainer.classList.remove("deal-hidden");
     }
 
     if (isRoundOutPause && roundWinner) {
@@ -4702,20 +5605,22 @@ function renderGame(state) {
                 reorderInsertIndex = null;
                 lastHandDragClientX = e.clientX || null;
 
+                createFloatingCardGhost(cardEl, e.clientX, e.clientY);
+
                 if (e.dataTransfer) {
                     e.dataTransfer.effectAllowed = "move";
                     e.dataTransfer.setData("text/plain", instKey);
                     e.dataTransfer.setData("application/x-rummy-card-key", instKey);
                     if (typeof e.dataTransfer.setDragImage === "function") {
-                        const rect = cardEl.getBoundingClientRect();
-                        const offsetX = Math.max(0, Math.min(rect.width, (e.clientX || rect.left + rect.width / 2) - rect.left));
-                        const offsetY = Math.max(0, Math.min(rect.height, (e.clientY || rect.top + rect.height / 2) - rect.top));
-                        e.dataTransfer.setDragImage(cardEl, Math.round(offsetX), Math.round(offsetY));
+                        const emptyCanvas = document.createElement("canvas");
+                        emptyCanvas.width = 1;
+                        emptyCanvas.height = 1;
+                        e.dataTransfer.setDragImage(emptyCanvas, 0, 0);
                     }
                 }
 
                 requestAnimationFrame(() => {
-                    cardEl.style.opacity = "0.45";
+                    cardEl.style.opacity = "0.35";
                 });
             };
 
@@ -4931,13 +5836,13 @@ function renderGame(state) {
                 "top: 0",
                 "bottom: 0",
                 "width: 0",
-                "border-left: 2px dashed rgba(148, 163, 184, 0.72)",
-                "filter: drop-shadow(0 0 1px rgba(15, 23, 42, 0.45))",
+                "border-left: 2px dashed rgba(148, 163, 184, 0.85)",
+                "filter: drop-shadow(0 0 1px rgba(15, 23, 42, 0.55))",
                 "pointer-events: none",
-                "z-index: 25",
+                "z-index: 40",
                 "transform: translateX(-50%)"
             ].join(";");
-            splitGuideEl.innerHTML = `<span style="position:absolute; top:-22px; left:50%; transform:translateX(-50%) rotate(90deg); display:inline-block; background:rgba(51, 65, 85, 0.85); color:#e2e8f0; border-radius:4px; padding:1px 4px; font-size:11px; font-weight:700; line-height:1.1; white-space:nowrap;">✂</span>`;
+            splitGuideEl.innerHTML = `<span style="position:absolute; top:8px; left:50%; transform:translateX(-50%) rotate(90deg); display:inline-flex; align-items:center; justify-content:center; width:20px; height:20px; background:rgba(15, 23, 42, 0.88); color:#f1c40f; border:1px solid rgba(241, 196, 15, 0.65); border-radius:999px; font-size:11px; line-height:1; z-index:41;">✂</span>`;
 
             if (cardsRowEl.style.position !== "relative" && cardsRowEl.style.position !== "absolute") {
                 cardsRowEl.style.position = "relative";
@@ -5128,58 +6033,52 @@ function renderGame(state) {
             handContainer.appendChild(clusterEl);
         });
 
-        const totalVisibleCards = visibleGroups.reduce((sum, grp) => sum + grp.length, 0);
+        const totalVisibleCards = (myData && Array.isArray(myData.hand))
+            ? myData.hand.filter((_, idx) => !(isLaydownActive && Object.values(assignedHandIndices).includes(idx))).length
+            : 0;
+
         if (totalVisibleCards > 0) {
             handContainer.style.display = "flex";
-            handContainer.style.flexWrap = "nowrap";
-            handContainer.style.justifyContent = "flex-start";
+            handContainer.style.flexWrap = "wrap";
+            handContainer.style.justifyContent = "center";
             handContainer.style.alignItems = "flex-start";
-            handContainer.style.gap = "8px";
-            handContainer.style.overflowX = "auto";
-            handContainer.style.overflowY = "hidden";
+            handContainer.style.alignContent = "flex-start";
+            handContainer.style.width = "100%";
+            handContainer.style.height = "126px";
+            handContainer.style.overflow = "visible";
 
-            const newGroupZone = document.createElement("div");
-            newGroupZone.className = "hand-new-group-zone";
-            newGroupZone.style.flex = "0 0 auto";
-            newGroupZone.style.flexShrink = "0";
-            newGroupZone.style.whiteSpace = "nowrap";
-            newGroupZone.innerHTML = `<span>+</span><span>New Group</span>`;
-
-            newGroupZone.ondragover = (e) => {
-                if (activeDraggedCardKey || activeDraggedGroupIdx !== null) {
-                    e.preventDefault();
-                    if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
-                    newGroupZone.classList.add("drag-over");
-                }
-            };
-            newGroupZone.ondragleave = (e) => {
-                if (!newGroupZone.contains(e.relatedTarget)) {
-                    newGroupZone.classList.remove("drag-over");
-                }
-            };
-            newGroupZone.ondrop = (e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                newGroupZone.classList.remove("drag-over");
-
-                const keyToMove = activeDraggedCardKey || (e.dataTransfer && e.dataTransfer.getData("application/x-rummy-card-key"));
-                activeDraggedCardKey = null;
-                activeDraggedFromIndex = null;
-                if (keyToMove) {
-                    moveCardToGroup(keyToMove, handGroups.length);
-                }
-            };
-
-            handContainer.appendChild(newGroupZone);
+            fitHandRowToContainer(handContainer);
+        } else {
+            const controlsEl = document.getElementById("player-controls-container");
+            handContainer.style.transform = "translateY(0px)";
+            controlsEl.style.transform = "translateY(0px)";
+            if (controlsEl) {
+                controlsEl.style.marginTop = "0px";
+            }
         }
     }
 
     const inlineContainer = document.getElementById("inline-laydown-container");
-    if (isLaydownActive && !isRoundOutPause && !isDealVisualPhase) {
-        inlineContainer.style.display = "block";
-        renderInlineSlots();
-    } else {
-        inlineContainer.style.display = "none";
+    if (inlineContainer) {
+        if (isLaydownActive && !isRoundOutPause && !isDealVisualPhase && !isWildPlacementModalOpen()) {
+            inlineContainer.style.display = "block";
+            inlineContainer.style.position = "fixed";
+            inlineContainer.style.top = "44%";
+            inlineContainer.style.left = "50%";
+            inlineContainer.style.transform = "translate(-50%, -50%)";
+            inlineContainer.style.zIndex = "1500";
+            inlineContainer.style.width = "fit-content";
+            inlineContainer.style.minWidth = "260px";
+            inlineContainer.style.maxWidth = "92vw";
+            inlineContainer.style.maxHeight = "70vh";
+            inlineContainer.style.overflowY = "auto";
+            inlineContainer.style.opacity = "1";
+            inlineContainer.style.background = "#0f2920";
+            inlineContainer.style.boxShadow = "0 18px 42px rgba(0, 0, 0, 0.7)";
+            renderInlineSlots();
+        } else {
+            inlineContainer.style.display = "none";
+        }
     }
 
     const meldsBoard = document.getElementById("melds-board");

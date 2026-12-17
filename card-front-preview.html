@@ -1,0 +1,583 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Card Front Color Tester (Drop-In Chunk)</title>
+  <style>
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      background: radial-gradient(circle at 50% 40%, #1d5c3b 0%, #0e2b1d 75%, #07170f 100%);
+      color: #f4f7f5;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 20px;
+      padding: 20px;
+      box-sizing: border-box;
+    }
+
+    .status-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      font-size: 13px;
+      color: rgba(244, 247, 245, 0.85);
+    }
+
+    .status-pill {
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: rgba(0, 0, 0, 0.3);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+
+    .copy-btn {
+      padding: 6px 12px;
+      border-radius: 6px;
+      border: 1px solid rgba(241, 196, 15, 0.55);
+      background: rgba(241, 196, 15, 0.16);
+      color: #f1c40f;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .copy-btn:hover {
+      background: rgba(241, 196, 15, 0.28);
+    }
+
+    .button-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      justify-content: center;
+      max-width: 880px;
+    }
+
+    button.theme-btn {
+      padding: 8px 13px;
+      border-radius: 6px;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      background: rgba(10, 32, 25, 0.85);
+      color: #f4f7f5;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    button.theme-btn.active {
+      border-color: #f1c40f;
+      background: rgba(241, 196, 15, 0.24);
+      color: #f1c40f;
+    }
+
+    .preview-row {
+      display: flex;
+      align-items: center;
+      gap: 26px;
+      margin-top: 6px;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+
+    .preview-item {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .preview-caption {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.7px;
+      color: rgba(244, 247, 245, 0.75);
+    }
+
+    /* Playing card face structure matching the game board */
+    .playing-card {
+      position: relative;
+      width: 82px;
+      height: 118px;
+      border-radius: 9px;
+      border: 1.5px solid var(--card-front-border, #d4cbb5);
+      background: var(--card-front-bg, linear-gradient(170deg, #fffdf8 0%, #f6f1e4 100%));
+      color: var(--card-front-ink-black, #18201d);
+      box-shadow: -2px 4px 10px rgba(0, 0, 0, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.92);
+      display: inline-flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 6px 7px;
+      font-weight: 800;
+      line-height: 1;
+      user-select: none;
+      overflow: hidden;
+      box-sizing: border-box;
+    }
+
+    .playing-card::before {
+      content: "";
+      position: absolute;
+      inset: 3px;
+      border-radius: 6px;
+      border: 1px solid var(--card-front-frame, rgba(180, 166, 138, 0.34));
+      pointer-events: none;
+    }
+
+    .playing-card::after {
+      content: "";
+      position: absolute;
+      top: 50%;
+      left: 16px;
+      right: 16px;
+      height: 1px;
+      background: var(--card-front-divider, linear-gradient(90deg, transparent, rgba(168, 152, 122, 0.34), transparent));
+      pointer-events: none;
+    }
+
+    .playing-card.red {
+      color: var(--card-front-ink-red, #c62828);
+    }
+
+    .playing-card.wild {
+      background: var(--card-front-wild-bg, linear-gradient(170deg, #fffdf2 0%, #fae79c 100%));
+      border: 2px solid var(--card-front-wild-border, #e1b12c);
+    }
+
+    .playing-card.wild::before {
+      border-color: var(--card-front-wild-frame, rgba(212, 160, 23, 0.45));
+    }
+
+    .playing-card.joker-card {
+      justify-content: flex-start;
+      color: var(--card-front-ink-joker, var(--card-front-ink-black, #18201d));
+    }
+
+    .card-corner-tl,
+    .card-corner-br {
+      position: relative;
+      z-index: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      width: 24px;
+      pointer-events: none;
+    }
+
+    .card-corner-br {
+      align-self: flex-end;
+      transform: rotate(180deg);
+    }
+
+    .playing-card.joker-card .card-corner-tl {
+      position: absolute;
+      top: 6px;
+      left: 7px;
+      width: auto;
+      align-items: flex-start;
+    }
+
+    .playing-card.joker-card .card-corner-br {
+      position: absolute;
+      bottom: 6px;
+      right: 7px;
+      transform: none;
+      align-self: auto;
+      align-items: flex-end;
+    }
+
+    .card-rank {
+      font-family: 'Trebuchet MS', 'Segoe UI', Arial, sans-serif;
+      font-size: 21px;
+      font-weight: 900;
+      line-height: 0.96;
+      letter-spacing: -0.5px;
+    }
+
+    .playing-card.joker-card .card-rank {
+      writing-mode: vertical-rl;
+      text-orientation: upright;
+      font-size: 13px;
+      font-weight: 900;
+      letter-spacing: 0;
+      line-height: 0.9;
+    }
+
+    .card-suit-sm {
+      font-size: 18px;
+      line-height: 1;
+      margin-top: 2px;
+    }
+  </style>
+</head>
+<body data-card-front="classic-default">
+  <div class="status-bar">
+    <span>Active theme: <span id="activeSlug" class="status-pill">classic-default</span></span>
+    <span>Loaded themes: <span id="themeCount" class="status-pill">0</span></span>
+    <button id="copyChunkBtn" class="copy-btn" type="button">Copy Drop-In Chunk</button>
+  </div>
+
+  <div id="buttonBar" class="button-bar"></div>
+
+  <div class="preview-row">
+    <div class="preview-item">
+      <div class="playing-card" aria-label="Black card preview: Ace of Spades">
+        <div class="card-corner-tl">
+          <span class="card-rank">A</span>
+          <span class="card-suit-sm">♠</span>
+        </div>
+        <div class="card-corner-br">
+          <span class="card-rank">A</span>
+          <span class="card-suit-sm">♠</span>
+        </div>
+      </div>
+      <span class="preview-caption">Black</span>
+    </div>
+
+    <div class="preview-item">
+      <div class="playing-card red" aria-label="Red card preview: Queen of Hearts">
+        <div class="card-corner-tl">
+          <span class="card-rank">Q</span>
+          <span class="card-suit-sm">♥</span>
+        </div>
+        <div class="card-corner-br">
+          <span class="card-rank">Q</span>
+          <span class="card-suit-sm">♥</span>
+        </div>
+      </div>
+      <span class="preview-caption">Red</span>
+    </div>
+
+    <div class="preview-item">
+      <div class="playing-card wild" aria-label="Wild card preview: Two of Clubs">
+        <div class="card-corner-tl">
+          <span class="card-rank">2</span>
+          <span class="card-suit-sm">♣</span>
+        </div>
+        <div class="card-corner-br">
+          <span class="card-rank">2</span>
+          <span class="card-suit-sm">♣</span>
+        </div>
+      </div>
+      <span class="preview-caption">2 Wild</span>
+    </div>
+
+    <div class="preview-item">
+      <div class="playing-card wild joker-card" aria-label="Wild card preview: Joker">
+        <div class="card-corner-tl">
+          <span class="card-rank">JOKER</span>
+        </div>
+        <div class="card-corner-br">
+          <span class="card-rank">JOKER</span>
+        </div>
+      </div>
+      <span class="preview-caption">Joker Wild</span>
+    </div>
+  </div>
+
+  <!-- ======================================================================
+       DROP-IN CHUNK: Add new entries here to test in preview, then copy-paste
+       this entire <script id="cardFrontThemesChunk"> block into index.html.
+       ====================================================================== -->
+  <script id="cardFrontThemesChunk">
+    window.CARD_FRONT_THEMES = [
+      {
+        slug: "classic-default",
+        label: "Classic Default",
+        bg: "linear-gradient(170deg, #fffdf8 0%, #f6f1e4 100%)",
+        border: "#d4cbb5",
+        frame: "rgba(180, 166, 138, 0.34)",
+        divider: "linear-gradient(90deg, transparent, rgba(168, 152, 122, 0.34), transparent)",
+        inkBlack: "#18201d",
+        inkRed: "#c62828",
+        inkJoker: "#18201d",
+        wildBg: "linear-gradient(170deg, #fffdf2 0%, #fae79c 100%)",
+        wildBorder: "#e1b12c",
+        wildFrame: "rgba(212, 160, 23, 0.45)"
+      },
+      {
+        slug: "vintage-parchment",
+        label: "Vintage Parchment",
+        bg: "#f4ebd6",
+        border: "#c8b48a",
+        frame: "#dfd0ad",
+        divider: "linear-gradient(90deg, transparent, rgba(168, 152, 122, 0.34), transparent)",
+        inkBlack: "#1e2421",
+        inkRed: "#b8292f",
+        inkJoker: "#1e2421",
+        wildBg: "#fff3cd",
+        wildBorder: "#d4a017",
+        wildFrame: "rgba(212, 160, 23, 0.45)"
+      },
+      {
+        slug: "crisp-ivory",
+        label: "Crisp Ivory",
+        bg: "#fcfcfa",
+        border: "#cfd5d2",
+        frame: "#e8ecea",
+        divider: "linear-gradient(90deg, transparent, rgba(148, 163, 184, 0.35), transparent)",
+        inkBlack: "#141816",
+        inkRed: "#d62828",
+        inkJoker: "#141816",
+        wildBg: "#eef6ff",
+        wildBorder: "#3b82f6",
+        wildFrame: "rgba(59, 130, 246, 0.45)"
+      },
+      {
+        slug: "midnight-slate",
+        label: "Midnight Slate",
+        bg: "#18222b",
+        border: "#52697d",
+        frame: "#273746",
+        divider: "linear-gradient(90deg, transparent, rgba(148, 163, 184, 0.35), transparent)",
+        inkBlack: "#f1f5f9",
+        inkRed: "#ff6b6b",
+        inkJoker: "#f1f5f9",
+        wildBg: "#2b223b",
+        wildBorder: "#a855f7",
+        wildFrame: "rgba(168, 85, 247, 0.45)"
+      },
+      {
+        slug: "rose-linen",
+        label: "Rose Linen",
+        bg: "#fbf2f0",
+        border: "#d8b4ae",
+        frame: "#eedad6",
+        divider: "linear-gradient(90deg, transparent, rgba(190, 140, 134, 0.35), transparent)",
+        inkBlack: "#261d1c",
+        inkRed: "#c81e3a",
+        inkJoker: "#261d1c",
+        wildBg: "#fff7ed",
+        wildBorder: "#ea580c",
+        wildFrame: "rgba(234, 88, 12, 0.45)"
+      },
+      {
+        slug: "emerald-felt-cream",
+        label: "Emerald & Cream",
+        bg: "#f2f7f2",
+        border: "#9ec2ad",
+        frame: "#d7e7dd",
+        divider: "linear-gradient(90deg, transparent, rgba(58, 125, 88, 0.32), transparent)",
+        inkBlack: "#12261c",
+        inkRed: "#c62828",
+        inkJoker: "#14532d",
+        wildBg: "#fef9c3",
+        wildBorder: "#ca8a04",
+        wildFrame: "rgba(202, 138, 4, 0.45)"
+      },
+      {
+        slug: "obsidian-gold",
+        label: "Obsidian & Gold",
+        bg: "#141416",
+        border: "#856b24",
+        frame: "#2b2517",
+        divider: "linear-gradient(90deg, transparent, rgba(234, 179, 8, 0.35), transparent)",
+        inkBlack: "#f8fafc",
+        inkRed: "#fb7185",
+        inkJoker: "#facc15",
+        wildBg: "#141416",
+        wildBorder: "#facc15",
+        wildFrame: "rgba(250, 204, 21, 0.48)"
+      },
+      {
+        slug: "royal-navy",
+        label: "Royal Navy",
+        bg: "#16243d",
+        border: "#4c6b9c",
+        frame: "#24395e",
+        divider: "linear-gradient(90deg, transparent, rgba(147, 197, 253, 0.32), transparent)",
+        inkBlack: "#f0f9ff",
+        inkRed: "#ff758f",
+        inkJoker: "#fde047",
+        wildBg: "#173545",
+        wildBorder: "#38bdf8",
+        wildFrame: "rgba(56, 189, 248, 0.45)"
+      },
+      {
+        slug: "burgundy-velvet",
+        label: "Burgundy Velvet",
+        bg: "#2b121a",
+        border: "#7a3b4e",
+        frame: "#451e2a",
+        divider: "linear-gradient(90deg, transparent, rgba(253, 164, 175, 0.32), transparent)",
+        inkBlack: "#fff1f2",
+        inkRed: "#fda4af",
+        inkJoker: "#fcd34d",
+        wildBg: "#3b2316",
+        wildBorder: "#f59e0b",
+        wildFrame: "rgba(245, 158, 11, 0.45)"
+      },
+      {
+        slug: "sage-mist",
+        label: "Sage Mist",
+        bg: "#eef3ee",
+        border: "#b4c4b4",
+        frame: "#d8e2d8",
+        divider: "linear-gradient(90deg, transparent, rgba(100, 120, 102, 0.32), transparent)",
+        inkBlack: "#1b241c",
+        inkRed: "#b91c1c",
+        inkJoker: "#1b241c",
+        wildBg: "#e0f2fe",
+        wildBorder: "#0284c7",
+        wildFrame: "rgba(2, 132, 199, 0.42)"
+      },
+      {
+        slug: "warm-sandstone",
+        label: "Warm Sandstone",
+        bg: "#efe3ce",
+        border: "#bfa47a",
+        frame: "#dcc8a6",
+        divider: "linear-gradient(90deg, transparent, rgba(146, 114, 72, 0.34), transparent)",
+        inkBlack: "#231b12",
+        inkRed: "#b91c1c",
+        inkJoker: "#7c2d12",
+        wildBg: "#fce7f3",
+        wildBorder: "#db2777",
+        wildFrame: "rgba(219, 39, 119, 0.42)"
+      },
+      {
+        slug: "teal-harbor",
+        label: "Teal Harbor",
+        bg: "#102a2c",
+        border: "#3f7d80",
+        frame: "#1d4245",
+        divider: "linear-gradient(90deg, transparent, rgba(153, 246, 228, 0.3), transparent)",
+        inkBlack: "#f0fdfa",
+        inkRed: "#ff7b7b",
+        inkJoker: "#99f6e4",
+        wildBg: "#1b2b3d",
+        wildBorder: "#2dd4bf",
+        wildFrame: "rgba(45, 212, 191, 0.45)"
+      },
+      {
+        slug: "plum-nocturne",
+        label: "Plum Nocturne",
+        bg: "#21142e",
+        border: "#68448a",
+        frame: "#36214a",
+        divider: "linear-gradient(90deg, transparent, rgba(233, 213, 255, 0.32), transparent)",
+        inkBlack: "#faf5ff",
+        inkRed: "#ff7aa2",
+        inkJoker: "#facc15",
+        wildBg: "#182c38",
+        wildBorder: "#34d399",
+        wildFrame: "rgba(52, 211, 153, 0.45)"
+      },
+      {
+        slug: "neon-arcade",
+        label: "Neon Arcade",
+        bg: "#121026",
+        border: "#00e5ff",
+        frame: "#3b2f63",
+        divider: "linear-gradient(90deg, transparent, rgba(0, 229, 255, 0.42), transparent)",
+        inkBlack: "#00f5d4",
+        inkRed: "#ff2a85",
+        inkJoker: "#fee440",
+        wildBg: "#28133d",
+        wildBorder: "#ffbe0b",
+        wildFrame: "rgba(255, 190, 11, 0.55)"
+      },
+      {
+        slug: "candy-cotton",
+        label: "Candy Cotton",
+        bg: "#fff7fb",
+        border: "#f472b6",
+        frame: "#fbcfe8",
+        divider: "linear-gradient(90deg, transparent, rgba(236, 72, 153, 0.32), transparent)",
+        inkBlack: "#311042",
+        inkRed: "#e11d48",
+        inkJoker: "#7c3aed",
+        wildBg: "#fef08a",
+        wildBorder: "#ec4899",
+        wildFrame: "rgba(236, 72, 153, 0.48)"
+      }
+    ];
+  </script>
+
+  <script>
+    function formatCardFrontLabel(theme) {
+      if (theme.label) return theme.label;
+      return theme.slug
+        .split("-")
+        .map(w => w.charAt(0).toUpperCase() + w.slice(1))
+        .join(" ");
+    }
+
+    function injectCardFrontStyles(themes = window.CARD_FRONT_THEMES || []) {
+      let styleEl = document.getElementById("card-front-theme-styles");
+      if (!styleEl) {
+        styleEl = document.createElement("style");
+        styleEl.id = "card-front-theme-styles";
+        document.head.appendChild(styleEl);
+      }
+
+      styleEl.textContent = themes.map((t, idx) => {
+        const selector = idx === 0
+          ? `:root, body[data-card-front="${t.slug}"]`
+          : `body[data-card-front="${t.slug}"]`;
+
+        return `
+          ${selector} {
+            --card-front-bg: ${t.bg};
+            --card-front-border: ${t.border};
+            --card-front-frame: ${t.frame};
+            --card-front-divider: ${t.divider};
+            --card-front-ink-black: ${t.inkBlack};
+            --card-front-ink-red: ${t.inkRed};
+            --card-front-ink-joker: ${t.inkJoker || t.inkBlack};
+            --card-front-wild-bg: ${t.wildBg};
+            --card-front-wild-border: ${t.wildBorder};
+            --card-front-wild-frame: ${t.wildFrame};
+          }
+        `;
+      }).join("\n");
+    }
+
+    (function initPreview() {
+      const themes = window.CARD_FRONT_THEMES || [];
+      injectCardFrontStyles(themes);
+
+      const bar = document.getElementById("buttonBar");
+      const activeSlugEl = document.getElementById("activeSlug");
+      const themeCountEl = document.getElementById("themeCount");
+      const copyBtn = document.getElementById("copyChunkBtn");
+
+      themeCountEl.textContent = String(themes.length);
+      bar.innerHTML = "";
+
+      themes.forEach((theme, idx) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "theme-btn";
+        btn.dataset.theme = theme.slug;
+        btn.textContent = formatCardFrontLabel(theme);
+        btn.onclick = () => {
+          document.body.dataset.cardFront = theme.slug;
+          activeSlugEl.textContent = theme.slug;
+          bar.querySelectorAll("button.theme-btn").forEach(b => b.classList.toggle("active", b === btn));
+        };
+        bar.appendChild(btn);
+        if (idx === 0) btn.click();
+      });
+
+      copyBtn.addEventListener("click", async () => {
+        const chunkScript = document.getElementById("cardFrontThemesChunk");
+        const rawText = chunkScript ? chunkScript.outerHTML.trim() : "";
+        try {
+          await navigator.clipboard.writeText(rawText);
+          copyBtn.textContent = "Copied Chunk!";
+          setTimeout(() => { copyBtn.textContent = "Copy Drop-In Chunk"; }, 1600);
+        } catch {
+          copyBtn.textContent = "Copy Failed (Check Permissions)";
+          setTimeout(() => { copyBtn.textContent = "Copy Drop-In Chunk"; }, 1800);
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

@@ -36,15 +36,16 @@
 
         #my-hand {
             display: flex;
-            flex-wrap: nowrap;
-            justify-content: flex-start;
+            flex-wrap: wrap;
+            justify-content: center;
             align-items: flex-start;
-            gap: 8px;
+            align-content: flex-start;
+            gap: 6px 8px;
             width: 100%;
             max-width: 100%;
-            overflow-x: auto;
-            overflow-y: hidden;
-            padding: 6px 12px 10px 12px;
+            height: 250px;
+            min-height: 250px;
+            padding: 4px 10px;
             box-sizing: border-box;
         }
 
@@ -105,23 +106,18 @@
             gap: 12px;
             z-index: 2;
         }
-        .seat-top-left   { grid-area: top-left; justify-self: start; align-self: start; }
-        .seat-top-center { grid-area: top-center; justify-self: center; align-self: start; display: flex; flex-direction: row; flex-wrap: wrap; justify-content: center; gap: 16px; }
-        .seat-top-right  { grid-area: top-right; justify-self: end; align-self: start; }
-        .seat-mid-left   { grid-area: mid-left; justify-self: start; align-self: center; }
-        .seat-mid-right  { grid-area: mid-right; justify-self: end; align-self: center; }
-        .seat-bot-left   { grid-area: bot-left; justify-self: start; align-self: end; }
-        .seat-bot-right  { grid-area: bot-right; justify-self: end; align-self: end; }
-
-        /* Opponent Seat Pod: Pill Badge + Attached Melds Directly on Felt */
-        .seat-top-right .opponent-pod,
-        .seat-mid-right .opponent-pod,
-        .seat-bot-right .opponent-pod {
-            align-items: flex-end;
-        }
-        .seat-top-center .opponent-pod {
+        #seat-top-left,
+        #seat-top-center,
+        #seat-top-right,
+        #seat-mid-left,
+        #seat-mid-right,
+        #seat-bot-left,
+        #seat-bot-right {
+            display: flex;
+            flex-direction: column;
             align-items: center;
         }
+
 
         .player-pill {
             display: inline-flex;
@@ -317,6 +313,7 @@
         }
         /* END Card-Back Themes */
 
+        
         /* Center Focal Core: Felt Round Title + Unboxed Draw/Discard Piles + Turn Pill */
         .center-core {
             grid-area: center-core;
@@ -1174,6 +1171,43 @@
             #round-title .round-heading { font-size: 34pt; }
             #round-title .round-contract { font-size: 21pt; }
         }
+        /* Card-Front Themes (placed at end of <style> so they override base card styles) */
+        body[data-card-front] .card:not(.deck-back):not(.empty-slot),
+        body[data-card-front] .playing-card {
+            background: var(--card-front-bg);
+            background-image: none;
+            color: var(--card-front-ink-black);
+            border-color: var(--card-front-border);
+        }
+
+        body[data-card-front] .card.red:not(.deck-back):not(.empty-slot),
+        body[data-card-front] .playing-card.red {
+            color: var(--card-front-ink-red);
+        }
+
+        body[data-card-front] .card.wild:not(.deck-back):not(.empty-slot),
+        body[data-card-front] .playing-card.wild {
+            background: var(--card-front-wild-bg);
+            background-image: none;
+            border-color: var(--card-front-wild-border);
+        }
+
+        body[data-card-front] .playing-card::before {
+            border-color: var(--card-front-frame);
+        }
+
+        body[data-card-front] .playing-card.wild::before {
+            border-color: var(--card-front-wild-frame);
+        }
+
+        body[data-card-front] .playing-card::after {
+            background: var(--card-front-divider);
+        }
+
+        body[data-card-front] .playing-card.joker-card {
+            color: var(--card-front-ink-joker);
+        }
+
     </style>
 </head>
 <body>
@@ -1210,14 +1244,22 @@
                 <button id="lobby-mute-toggle-btn" type="button" onclick="toggleMuteAudio()" style="padding:10px 14px; font-size:14px; background:rgba(255,255,255,0.12); color:#e8f3ef; border:1px solid rgba(255,255,255,0.25); border-radius:6px; cursor:pointer; font-weight:bold;">🔊 Sound On</button>
             </div>   
 
-            <!-- Inside #lobby-container, right after the Ready + Mute buttons -->
-            <div id="lobby-card-back-picker" style="margin-top: 16px; padding-top: 14px; border-top: 1px solid rgba(255,255,255,0.14);">
-                <div style="font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.7px; color: #f1c40f; margin-bottom: 8px;">
-                    Your Card Back
+            <!-- Single "Your Cards" section with side-by-side Back & Front columns -->
+            <div id="lobby-cards-picker" style="margin-top: 16px; padding-top: 14px; border-top: 1px solid rgba(255,255,255,0.14);">
+                <div style="font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.7px; color: #f1c40f; margin-bottom: 10px;">
+                    Your Cards
                 </div>
-                <div id="lobbyCardBackList" class="card-back-list" style="justify-content: center;"></div>
+                <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start;">
+                    <div id="lobbyCardBackPicker" style="display: flex; flex-direction: column; align-items: center; gap: 10px;">
+                        <div id="lobbyCardBackList"></div>
+                    </div>
+                    <div id="lobbyCardFrontPicker" style="display: flex; flex-direction: column; align-items: center; gap: 10px;">
+                        <div id="lobbyCardFrontList"></div>
+                    </div>
+                </div>
             </div>
-         </div>
+        </div>
+        <!-- END #lobby-container -->
 
         <!-- Active Game Content (Visible only when PLAYING) -->
         <div id="active-game-board" style="display:none; flex-direction:column; justify-content:space-between; flex:1; width:100%; gap:8px;">
@@ -1246,6 +1288,10 @@
                         <div class="card-back-picker-section">
                             <div class="card-back-picker-label">Card Back</div>
                             <select id="cardBackList" class="card-back-select" aria-label="Select Card Back"></select>
+                        </div>
+                        <div class="card-back-picker-section">
+                            <div class="card-back-picker-label">Card Front</div>
+                            <select id="cardFrontList" class="card-back-select" aria-label="Select Card Front"></select>
                         </div>
                     </div>
                 </div>
@@ -1605,6 +1651,223 @@
         }
       ];
     </script>
+    <!-- ======================================================================
+       DROP-IN CHUNK: Add new entries here to test in preview, then copy-paste
+       this entire <script id="cardFrontThemesChunk"> block into index.html.
+       ====================================================================== -->
+    <script id="cardFrontThemesChunk">
+        window.CARD_FRONT_THEMES = [
+        {
+            slug: "classic-default",
+            label: "Classic Default",
+            bg: "#ffffff",
+            border: "#cbd5e1",
+            frame: "rgba(15, 23, 42, 0.14)",
+            wildBg: "#fffbeb",
+            wildBorder: "#eab308",
+            wildFrame: "rgba(202, 138, 4, 0.35)",
+            inkBlack: "#0f172a",
+            inkRed: "#dc2626",
+            inkJoker: "#0f172a"
+        },
+        {
+            slug: "vintage-parchment",
+            label: "Vintage Parchment",
+            bg: "#f4ebd6",
+            border: "#c8b48a",
+            frame: "#dfd0ad",
+            divider: "linear-gradient(90deg, transparent, rgba(168, 152, 122, 0.34), transparent)",
+            inkBlack: "#1e2421",
+            inkRed: "#b8292f",
+            inkJoker: "#1e2421",
+            wildBg: "#fff3cd",
+            wildBorder: "#d4a017",
+            wildFrame: "rgba(212, 160, 23, 0.45)"
+        },
+        {
+            slug: "crisp-ivory",
+            label: "Crisp Ivory",
+            bg: "#fcfcfa",
+            border: "#cfd5d2",
+            frame: "#e8ecea",
+            divider: "linear-gradient(90deg, transparent, rgba(148, 163, 184, 0.35), transparent)",
+            inkBlack: "#141816",
+            inkRed: "#d62828",
+            inkJoker: "#141816",
+            wildBg: "#eef6ff",
+            wildBorder: "#3b82f6",
+            wildFrame: "rgba(59, 130, 246, 0.45)"
+        },
+        {
+            slug: "midnight-slate",
+            label: "Midnight Slate",
+            bg: "#18222b",
+            border: "#52697d",
+            frame: "#273746",
+            divider: "linear-gradient(90deg, transparent, rgba(148, 163, 184, 0.35), transparent)",
+            inkBlack: "#f1f5f9",
+            inkRed: "#ff6b6b",
+            inkJoker: "#f1f5f9",
+            wildBg: "#2b223b",
+            wildBorder: "#a855f7",
+            wildFrame: "rgba(168, 85, 247, 0.45)"
+        },
+        {
+            slug: "rose-linen",
+            label: "Rose Linen",
+            bg: "#fbf2f0",
+            border: "#d8b4ae",
+            frame: "#eedad6",
+            divider: "linear-gradient(90deg, transparent, rgba(190, 140, 134, 0.35), transparent)",
+            inkBlack: "#261d1c",
+            inkRed: "#c81e3a",
+            inkJoker: "#261d1c",
+            wildBg: "#fff7ed",
+            wildBorder: "#ea580c",
+            wildFrame: "rgba(234, 88, 12, 0.45)"
+        },
+        {
+            slug: "emerald-felt-cream",
+            label: "Emerald & Cream",
+            bg: "#f2f7f2",
+            border: "#9ec2ad",
+            frame: "#d7e7dd",
+            divider: "linear-gradient(90deg, transparent, rgba(58, 125, 88, 0.32), transparent)",
+            inkBlack: "#12261c",
+            inkRed: "#c62828",
+            inkJoker: "#14532d",
+            wildBg: "#fef9c3",
+            wildBorder: "#ca8a04",
+            wildFrame: "rgba(202, 138, 4, 0.45)"
+        },
+        {
+            slug: "obsidian-gold",
+            label: "Obsidian & Gold",
+            bg: "#141416",
+            border: "#856b24",
+            frame: "#2b2517",
+            divider: "linear-gradient(90deg, transparent, rgba(234, 179, 8, 0.35), transparent)",
+            inkBlack: "#f8fafc",
+            inkRed: "#fb7185",
+            inkJoker: "#facc15",
+            wildBg: "#141416",
+            wildBorder: "#facc15",
+            wildFrame: "rgba(250, 204, 21, 0.48)"
+        },
+        {
+            slug: "royal-navy",
+            label: "Royal Navy",
+            bg: "#16243d",
+            border: "#4c6b9c",
+            frame: "#24395e",
+            divider: "linear-gradient(90deg, transparent, rgba(147, 197, 253, 0.32), transparent)",
+            inkBlack: "#f0f9ff",
+            inkRed: "#ff758f",
+            inkJoker: "#fde047",
+            wildBg: "#173545",
+            wildBorder: "#38bdf8",
+            wildFrame: "rgba(56, 189, 248, 0.45)"
+        },
+        {
+            slug: "burgundy-velvet",
+            label: "Burgundy Velvet",
+            bg: "#2b121a",
+            border: "#7a3b4e",
+            frame: "#451e2a",
+            divider: "linear-gradient(90deg, transparent, rgba(253, 164, 175, 0.32), transparent)",
+            inkBlack: "#fff1f2",
+            inkRed: "#fda4af",
+            inkJoker: "#fcd34d",
+            wildBg: "#3b2316",
+            wildBorder: "#f59e0b",
+            wildFrame: "rgba(245, 158, 11, 0.45)"
+        },
+        {
+            slug: "sage-mist",
+            label: "Sage Mist",
+            bg: "#eef3ee",
+            border: "#b4c4b4",
+            frame: "#d8e2d8",
+            divider: "linear-gradient(90deg, transparent, rgba(100, 120, 102, 0.32), transparent)",
+            inkBlack: "#1b241c",
+            inkRed: "#b91c1c",
+            inkJoker: "#1b241c",
+            wildBg: "#e0f2fe",
+            wildBorder: "#0284c7",
+            wildFrame: "rgba(2, 132, 199, 0.42)"
+        },
+        {
+            slug: "warm-sandstone",
+            label: "Warm Sandstone",
+            bg: "#efe3ce",
+            border: "#bfa47a",
+            frame: "#dcc8a6",
+            divider: "linear-gradient(90deg, transparent, rgba(146, 114, 72, 0.34), transparent)",
+            inkBlack: "#231b12",
+            inkRed: "#b91c1c",
+            inkJoker: "#7c2d12",
+            wildBg: "#fce7f3",
+            wildBorder: "#db2777",
+            wildFrame: "rgba(219, 39, 119, 0.42)"
+        },
+        {
+            slug: "teal-harbor",
+            label: "Teal Harbor",
+            bg: "#102a2c",
+            border: "#3f7d80",
+            frame: "#1d4245",
+            divider: "linear-gradient(90deg, transparent, rgba(153, 246, 228, 0.3), transparent)",
+            inkBlack: "#f0fdfa",
+            inkRed: "#ff7b7b",
+            inkJoker: "#99f6e4",
+            wildBg: "#1b2b3d",
+            wildBorder: "#2dd4bf",
+            wildFrame: "rgba(45, 212, 191, 0.45)"
+        },
+        {
+            slug: "plum-nocturne",
+            label: "Plum Nocturne",
+            bg: "#21142e",
+            border: "#68448a",
+            frame: "#36214a",
+            divider: "linear-gradient(90deg, transparent, rgba(233, 213, 255, 0.32), transparent)",
+            inkBlack: "#faf5ff",
+            inkRed: "#ff7aa2",
+            inkJoker: "#facc15",
+            wildBg: "#182c38",
+            wildBorder: "#34d399",
+            wildFrame: "rgba(52, 211, 153, 0.45)"
+        },
+        {
+            slug: "neon-arcade",
+            label: "Neon Arcade",
+            bg: "#121026",
+            border: "#00e5ff",
+            frame: "#3b2f63",
+            divider: "linear-gradient(90deg, transparent, rgba(0, 229, 255, 0.42), transparent)",
+            inkBlack: "#00f5d4",
+            inkRed: "#ff2a85",
+            inkJoker: "#fee440",
+            wildBg: "#28133d",
+            wildBorder: "#ffbe0b",
+            wildFrame: "rgba(255, 190, 11, 0.55)"
+        },
+        {
+            slug: "candy-cotton",
+            label: "Candy Cotton",
+            bg: "#fff7fb",
+            border: "#f472b6",
+            frame: "#fbcfe8",
+            divider: "linear-gradient(90deg, transparent, rgba(236, 72, 153, 0.32), transparent)",
+            inkBlack: "#311042",
+            inkRed: "#e11d48",
+            inkJoker: "#7c3aed",
+            wildBg: "#fef08a",
+            wildBorder: "#ec4899",
+            wildFrame: "rgba(236, 72, 153, 0.48)"
+        }
+        ];
+    </script>
 
    <script src="script.js"></script>
     <script>
@@ -1614,6 +1877,12 @@
         }
         if (typeof renderLobbyCardBackPicker === "function") {
           renderLobbyCardBackPicker();
+        }
+        if (typeof renderCardFrontList === "function") {
+            renderCardFrontList(document.getElementById("cardFrontList"));
+        }
+        if (typeof renderLobbyCardFrontPicker === "function") {
+            renderLobbyCardFrontPicker();
         }
       });
     </script>
