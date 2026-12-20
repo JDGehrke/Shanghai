@@ -270,6 +270,29 @@
         }
 
         /* Card-back selector inside Game Info modal */
+        .sound-setting-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+        }
+
+        .sound-toggle-btn {
+            min-width: 64px;
+            padding: 5px 12px;
+            border-radius: 6px;
+            border: 1px solid rgba(255, 255, 255, 0.25);
+            background: rgba(255, 255, 255, 0.14);
+            color: inherit;
+            font: inherit;
+            cursor: pointer;
+        }
+
+        .sound-toggle-btn[aria-checked="false"] {
+            opacity: 0.65;
+            background: rgba(0, 0, 0, 0.25);
+        }
+
         .card-back-picker-section {
             margin-top: 14px;
             padding-top: 12px;
@@ -788,6 +811,34 @@
             box-shadow: 0 12px 30px rgba(0, 0, 0, 0.55);
         }
 
+        .card-settings-btn {
+            right: 16px;
+        }
+
+        .game-info-btn-left {
+            right: 60px;
+        }
+
+        .game-info-modal-left {
+            right: 60px;
+        }
+
+        /* Match Game Info's close button styling on both modals */
+        .modal-close-btn {
+            background: none;
+            border: none;
+            color: inherit;
+            font-size: 18px;
+            line-height: 1;
+            padding: 2px 6px;
+            cursor: pointer;
+            opacity: 0.75;
+        }
+
+        .modal-close-btn:hover {
+            opacity: 1;
+        }
+
         /* Symmetrical Top-Left & Bottom-Right Corners */
         .card-corner-tl,
         .card-corner-br {
@@ -1280,16 +1331,30 @@
                 <div class="seat-slot seat-bot-left" id="seat-bot-left"></div>
                 <div class="seat-slot seat-bot-right" id="seat-bot-right"></div>
 
-                <!-- GAME INFO BUTTON -->
-                <button id="gameInfoBtn" class="game-info-btn" type="button" aria-label="Game Info & Scores">☰</button>
+                <!-- CARD SETTINGS & GAME INFO BUTTONS -->
+                <button id="cardSettingsBtn" class="game-info-btn card-settings-btn" type="button" aria-label="Settings">⚙</button>
+                <button id="gameInfoBtn" class="game-info-btn game-info-btn-left" type="button" aria-label="Game Info & Scores">☰</button>
 
                 <div id="gameInfoOverlay" class="game-info-overlay" style="display: none;">
-                    <div class="game-info-modal" role="dialog" aria-modal="true" aria-labelledby="gameInfoTitle">
+                    <div class="game-info-modal game-info-modal-left" role="dialog" aria-modal="true" aria-labelledby="gameInfoTitle">
                         <div class="game-info-header">
                             <h2 id="gameInfoTitle">Game Info</h2>
-                            <button id="closeGameInfoBtn" type="button" aria-label="Close">✕</button>
+                            <button id="closeGameInfoBtn" class="modal-close-btn" type="button" aria-label="Close">✕</button>
                         </div>
                         <div id="gameInfoBody" class="game-info-body"></div>
+                    </div>
+                </div>
+
+                <div id="cardSettingsOverlay" class="game-info-overlay" style="display: none;">
+                    <div class="game-info-modal" role="dialog" aria-modal="true" aria-labelledby="cardSettingsTitle">
+                        <div class="game-info-header">
+                            <h2 id="cardSettingsTitle">Settings</h2>
+                            <button id="closeCardSettingsBtn" class="modal-close-btn" type="button" aria-label="Close">✕</button>
+                        </div>
+                        <div class="card-back-picker-section sound-setting-row" style="margin-top: 0; padding-top: 0; border-top: none;">
+                            <div class="card-back-picker-label">Sound</div>
+                            <button id="soundToggleBtn" class="sound-toggle-btn" type="button" role="switch" aria-checked="true" aria-label="Toggle Sound">On</button>
+                        </div>
                         <div class="card-back-picker-section">
                             <div class="card-back-picker-label">Card Back</div>
                             <select id="cardBackList" class="card-back-select" aria-label="Select Card Back"></select>
@@ -1352,7 +1417,7 @@
                         <div id="inline-slots-container" style="display:flex; flex-wrap:wrap; gap:12px; justify-content:center; align-items:flex-start; margin-bottom:12px;"></div>
                         <div style="display:flex; justify-content:center; gap:10px;">
                             <button onclick="cancelInlineLaydown()" style="background:#7f8c8d; color:#fff; padding:8px 16px;">Cancel</button>
-                            <button onclick="submitInlineLaydown()" style="background:#2ecc71; padding:8px 16px;">Submit Contract</button>
+                            <button onclick="submitInlineLaydown()" style="background:#2ecc71; padding:8px 16px;">Submit</button>
                         </div>
                     </div>
 

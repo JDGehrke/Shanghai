@@ -713,7 +713,7 @@ function openGameInfoModal(state) {
             return `<li style="position:relative; padding:3px 0 3px 22px; ${rowStyle}">${arrow}<span><strong>Round ${rNum}:</strong> ${reqText}</span></li>`;
         }).join("")
         : `<li style="position:relative; padding:3px 0 3px 22px;"><span style="position:absolute; left:4px; top:3px; color:#e74c3c; font-weight:900; line-height:1.5;">▶</span><strong>Round ${currentRound}</strong></li>`;
-    
+
     body.innerHTML = `
         <section style="margin-bottom:16px;">
             <h3 style="margin:0 0 8px 0; font-size:14px; text-transform:uppercase; letter-spacing:0.6px; color:#2ecc71;">Current Scores</h3>
@@ -742,35 +742,74 @@ function closeGameInfoModal() {
     if (overlay) overlay.style.display = "none";
 }
 
+function openCardSettingsModal() {
+    closeGameInfoModal();
+    const overlay = document.getElementById("cardSettingsOverlay");
+    if (overlay) overlay.style.display = "block";
+}
+
+function closeCardSettingsModal() {
+    const overlay = document.getElementById("cardSettingsOverlay");
+    if (overlay) overlay.style.display = "none";
+}
+
 document.addEventListener("DOMContentLoaded", () => {
     const infoBtn = document.getElementById("gameInfoBtn");
-    const closeBtn = document.getElementById("closeGameInfoBtn");
-    const overlay = document.getElementById("gameInfoOverlay");
+    const closeInfoBtn = document.getElementById("closeGameInfoBtn");
+    const infoOverlay = document.getElementById("gameInfoOverlay");
+
+    const settingsBtn = document.getElementById("cardSettingsBtn");
+    const closeSettingsBtn = document.getElementById("closeCardSettingsBtn");
+    const settingsOverlay = document.getElementById("cardSettingsOverlay");
+    const soundToggleBtn = document.getElementById("soundToggleBtn");
 
     if (infoBtn) {
-        infoBtn.addEventListener("click", () => openGameInfoModal(lastKnownState));
-    }
-    if (closeBtn) {
-        closeBtn.addEventListener("click", closeGameInfoModal);
-    }
-    if (overlay) {
-        overlay.addEventListener("click", (e) => {
-            if (e.target === overlay) closeGameInfoModal();
+        infoBtn.addEventListener("click", () => {
+            closeCardSettingsModal();
+            openGameInfoModal(lastKnownState);
         });
     }
-    document.addEventListener("keydown", (e) => {
-        if (e.key === "Escape") closeGameInfoModal();
-    });
-    document.addEventListener("click", (e) => {
-        const overlay = document.getElementById("gameInfoOverlay");
-        const modal = overlay ? overlay.querySelector(".game-info-modal") : null;
-        const infoBtn = document.getElementById("gameInfoBtn");
-        if (!overlay || overlay.style.display === "none") return;
+    if (closeInfoBtn) closeInfoBtn.addEventListener("click", closeGameInfoModal);
+    if (infoOverlay) {
+        infoOverlay.addEventListener("click", (e) => {
+            if (e.target === infoOverlay) closeGameInfoModal();
+        });
+    }
 
-        const clickedInsideModal = modal && modal.contains(e.target);
-        const clickedTrigger = infoBtn && infoBtn.contains(e.target);
-        if (!clickedInsideModal && !clickedTrigger) {
+    if (settingsBtn) settingsBtn.addEventListener("click", openCardSettingsModal);
+    if (closeSettingsBtn) closeSettingsBtn.addEventListener("click", closeCardSettingsModal);
+    if (settingsOverlay) {
+        settingsOverlay.addEventListener("click", (e) => {
+            if (e.target === settingsOverlay) closeCardSettingsModal();
+        });
+    }
+    if (soundToggleBtn) {
+        syncMuteButtonLabel();
+        soundToggleBtn.addEventListener("click", () => {
+            toggleMuteAudio();
+        });
+    }
+
+    document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") {
             closeGameInfoModal();
+            closeCardSettingsModal();
+        }
+    });
+
+    document.addEventListener("click", (e) => {
+        const infoModal = infoOverlay ? infoOverlay.querySelector(".game-info-modal") : null;
+        if (infoOverlay && infoOverlay.style.display !== "none") {
+            const inside = infoModal && infoModal.contains(e.target);
+            const trigger = infoBtn && infoBtn.contains(e.target);
+            if (!inside && !trigger) closeGameInfoModal();
+        }
+
+        const settingsModal = settingsOverlay ? settingsOverlay.querySelector(".game-info-modal") : null;
+        if (settingsOverlay && settingsOverlay.style.display !== "none") {
+            const inside = settingsModal && settingsModal.contains(e.target);
+            const trigger = settingsBtn && settingsBtn.contains(e.target);
+            if (!inside && !trigger) closeCardSettingsModal();
         }
     });
 });
@@ -1075,6 +1114,8 @@ let handGroups = [];
 let cardInstanceKeys = [];
 let activeDraggedCardKey = null;
 let activeDraggedFromIndex = null;
+let activeDraggedCardKeys = [];
+let activeDraggedFromIndices = [];
 let activeDraggedGroupIdx = null;
 
 // --- Live Window Countdown Timers (Eval & Buy Windows) ---
@@ -1370,7 +1411,6 @@ function getDiscardEventKey(state) {
         ? topCard
         : `${topCard?.rank ?? ""}-${topCard?.suit ?? ""}`;
 
-    // Prefer a monotonic server sequence/event ID if your broadcast includes one.
     const eventSeq =
         state?.discard_seq ??
         state?.state_seq ??
@@ -1633,11 +1673,12 @@ function syncMuteButtonLabel() {
     const label = isMuted ? "🔇 Muted" : "🔊 Sound On";
     const opacity = isMuted ? "0.75" : "1";
 
-    ["lobby-mute-toggle-btn", "ingame-mute-toggle-btn"].forEach(id => {
+    ["lobby-mute-toggle-btn", "soundToggleBtn"].forEach((id) => {
         const btn = document.getElementById(id);
         if (!btn) return;
         btn.innerText = label;
         btn.style.opacity = opacity;
+        btn.setAttribute("aria-pressed", String(isMuted));
     });
 }
 
@@ -2017,6 +2058,7 @@ let prevCardCountsForAnim = new Map();
 let prevMeldCountsForAnim = new Map();
 let prevMeldWildCountsForAnim = new Map();
 let prevMeldCardCountsForAnim = new Map();
+let prevMeldCardsForAnim = new Map();
 let prevTurnPlayerForAnim = null;
 let prevCountdownKeyForSound = null;
 let prevTurnForChime = null;
@@ -2165,7 +2207,6 @@ function requestHandResize(reason = "action", options = {}) {
         allowSpacingUpdate: options.allowSpacingUpdate !== false,
     };
     if (handResizeState.rafId !== null) return;
-    //console.log("[handResize]", reason, options, "eval:", lastKnownState?.eval_window?.open, "buy:", lastKnownState?.buy_window?.open);
 
     handResizeState.rafId = requestAnimationFrame(() => {
         handResizeState.rafId = null;
@@ -2603,12 +2644,8 @@ function reorderHandGroupsAtSlot(fromGroupIdx, slotIndex) {
     const clampedSlot = Math.max(0, Math.min(slotIndex ?? otherOrigIndices.length, otherOrigIndices.length));
     const [movedGroup] = handGroups.splice(fromGroupIdx, 1);
 
-    // Build remaining groups in their visual order, then splice movedGroup at clampedSlot
     const remainingInVisualOrder = otherOrigIndices
-        .map(origIdx => {
-            // Adjust for removal of fromGroupIdx
-            return origIdx > fromGroupIdx ? origIdx - 1 : origIdx;
-        })
+        .map(origIdx => origIdx > fromGroupIdx ? origIdx - 1 : origIdx)
         .map(adjIdx => handGroups[adjIdx])
         .filter(Boolean);
 
@@ -2690,41 +2727,40 @@ function reorderHandGroups(fromGroupIdx, toGroupIdx) {
     }
 }
 
-function moveCardToGroup(cardKeyToMove, targetGroupIndex) {
-    if (!cardKeyToMove || !lastKnownState || !lastKnownState.players || !lastKnownState.players[myName]) return;
+function moveCardToGroup(cardKeysToMove, targetGroupIndex, insertAtIndex = null) {
+    const keysList = Array.isArray(cardKeysToMove)
+        ? cardKeysToMove.filter(Boolean)
+        : (cardKeysToMove ? [cardKeysToMove] : []);
+    if (keysList.length === 0 || !lastKnownState?.players?.[myName]) return;
+
     const hand = lastKnownState.players[myName].hand || [];
     if (hand.length === 0) return;
 
     syncHandGroupsWithHand(hand);
+    const moveSet = new Set(keysList);
 
     for (let g = 0; g < handGroups.length; g++) {
-        const idxInGroup = handGroups[g].indexOf(cardKeyToMove);
-        if (idxInGroup !== -1) {
-            handGroups[g].splice(idxInGroup, 1);
-            break;
-        }
+        handGroups[g] = handGroups[g].filter((k) => !moveSet.has(k));
     }
 
-    const nonEmptyGroups = [];
-    let adjustedTargetIdx = targetGroupIndex;
-    handGroups.forEach((g, idx) => {
-        if (g.length > 0) {
-            nonEmptyGroups.push(g);
-        } else if (idx < targetGroupIndex) {
-            adjustedTargetIdx = Math.max(0, adjustedTargetIdx - 1);
-        }
-    });
+    const nonEmptyGroups = handGroups.filter((grp) => grp.length > 0);
+    const clampedTarget = Math.max(0, Math.min(targetGroupIndex, nonEmptyGroups.length));
 
-    if (targetGroupIndex >= nonEmptyGroups.length) {
-        nonEmptyGroups.push([cardKeyToMove]);
+    if (!nonEmptyGroups[clampedTarget]) {
+        nonEmptyGroups.splice(clampedTarget, 0, []);
+    }
+
+    const targetArr = nonEmptyGroups[clampedTarget];
+    const dedupedKeys = keysList.filter((k) => !targetArr.includes(k));
+
+    if (typeof insertAtIndex === "number" && Number.isFinite(insertAtIndex)) {
+        const clampedSlot = Math.max(0, Math.min(Math.round(insertAtIndex), targetArr.length));
+        targetArr.splice(clampedSlot, 0, ...dedupedKeys);
     } else {
-        const safeTarget = Math.max(0, Math.min(adjustedTargetIdx, nonEmptyGroups.length - 1));
-        if (!nonEmptyGroups[safeTarget].includes(cardKeyToMove)) {
-            nonEmptyGroups[safeTarget].push(cardKeyToMove);
-        }
+        targetArr.push(...dedupedKeys);
     }
 
-    handGroups = nonEmptyGroups.filter(g => g.length > 0);
+    handGroups = nonEmptyGroups.filter((grp) => grp.length > 0);
 
     const keyToCard = new Map();
     hand.forEach((c, idx) => {
@@ -2751,7 +2787,17 @@ function moveCardToGroup(cardKeyToMove, targetGroupIndex) {
     });
 
     lastKnownState.players[myName].hand = reorderedHand;
+    window._pendingReorderHand = reorderedHand.map(c => ({ value: c.value, suit: c.suit }));
+    window._pendingReorderUntil = Date.now() + 1500;
     previousHandSnapshot = reorderedHand.map(c => ({ value: c.value, suit: c.suit }));
+
+    const handContainerEl = document.getElementById("my-hand");
+    if (handContainerEl) {
+        delete handContainerEl.dataset.lastRenderKey;
+        delete handContainerEl.dataset.lastHandGroupsKey;
+    }
+
+    clearMultiCardDragState();
     selectedIndices.clear();
     syncHandGroupsWithHand(reorderedHand);
     renderGame(lastKnownState, { resizeHand: true, resizeReason: "group-change", forceResize: true });
@@ -2837,6 +2883,13 @@ function splitHandGroupAt(groupIdx, splitIndex) {
     previousHandSnapshot = reorderedHand.map(c => ({ value: c.value, suit: c.suit }));
     selectedIndices.clear();
     syncHandGroupsWithHand(reorderedHand);
+
+    const handContainerEl = document.getElementById("my-hand");
+    if (handContainerEl) {
+        delete handContainerEl.dataset.lastRenderKey;
+        delete handContainerEl.dataset.lastHandGroupsKey;
+    }
+
     renderGame(lastKnownState, { resizeHand: true, resizeReason: "group-change", forceResize: true });
 
     if (ws && ws.readyState === WebSocket.OPEN) {
@@ -2844,7 +2897,133 @@ function splitHandGroupAt(groupIdx, splitIndex) {
     }
 }
 
-function findGroupSplitBoundary(rowEl, clientX, hitRadiusPx = 9) {
+function attachGroupSplitHover(cardsRowEl, groupIdx, groupCardCount) {
+    if (!cardsRowEl || groupCardCount < 2) return;
+
+    cardsRowEl.querySelectorAll(".group-split-guide").forEach(el => el.remove());
+
+    const SHOW_DELAY_MS = 500;
+
+    const splitGuideEl = document.createElement("button");
+    splitGuideEl.type = "button";
+    splitGuideEl.className = "group-split-guide";
+    splitGuideEl.title = "Split group here";
+    splitGuideEl.style.cssText = [
+        "display: none",
+        "position: absolute",
+        "top: -18px",
+        "bottom: 0",
+        "left: 0px",
+        "width: 0",
+        "height: auto",
+        "margin: 0",
+        "padding: 0",
+        "border: none",
+        "border-radius: 0",
+        "background: transparent",
+        "box-shadow: none",
+        "cursor: pointer",
+        "z-index: 80",
+        "overflow: visible",
+        "transform: none !important"
+    ].join(";");
+
+    splitGuideEl.innerHTML =
+        `<span style="position:absolute;top:18px;bottom:0;left:0;width:0;transform:translateX(-50%);` +
+        `border-left:2px dashed rgba(241,196,15,0.95);pointer-events:none;"></span>` +
+        `<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true" ` +
+        `style="position:absolute;top:0;left:0;transform:translateX(-50%);` +
+        `color:#0b0f14;filter:drop-shadow(0 0 4px rgba(250,204,21,0.95)) drop-shadow(0 0 1.5px rgba(250,204,21,0.9));` +
+        `overflow:visible;pointer-events:none;">` +
+        `<g transform="translate(12 12) rotate(90) translate(-12 -12)">` +
+        `<path d="M10.8 12L4.2 8.9a1.25 1.25 0 0 1 1-2.3L12 11.0l6.8-3.7a1.25 1.25 0 0 1 1 2.3L13.2 12l6.6 3.1a1.25 1.25 0 0 1-1 2.3L12 13.0l-6.8 3.7a1.25 1.25 0 0 1-1-2.3L10.8 12z" ` +
+        `fill="currentColor"/>` +
+        `<circle cx="5.2" cy="8.7" r="2.15" fill="none" stroke="currentColor" stroke-width="1.85"/>` +
+        `<circle cx="5.2" cy="15.3" r="2.15" fill="none" stroke="currentColor" stroke-width="1.85"/>` +
+        `<circle cx="12" cy="12" r="1.15" fill="#facc15"/>` +
+        `</g></svg>`;
+
+    if (getComputedStyle(cardsRowEl).position === "static") {
+        cardsRowEl.style.position = "relative";
+    }
+    cardsRowEl.style.overflow = "visible";
+    cardsRowEl.appendChild(splitGuideEl);
+
+    let showTimer = null;
+    let pendingBoundary = null;
+
+    const clearShowTimer = () => {
+        if (showTimer) {
+            clearTimeout(showTimer);
+            showTimer = null;
+        }
+        pendingBoundary = null;
+    };
+
+    const hideGuide = () => {
+        clearShowTimer();
+        splitGuideEl.style.display = "none";
+        delete splitGuideEl.dataset.splitIndex;
+        delete cardsRowEl.dataset.hoverSplitIndex;
+    };
+
+    const applyBoundary = (boundary) => {
+        splitGuideEl.dataset.splitIndex = String(boundary.splitIndex);
+        cardsRowEl.dataset.hoverSplitIndex = String(boundary.splitIndex);
+        splitGuideEl.style.left = `${boundary.localLeft}px`;
+        splitGuideEl.style.display = "block";
+    };
+
+    splitGuideEl.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const splitIdx = Number(splitGuideEl.dataset.splitIndex);
+        hideGuide();
+        if (Number.isInteger(splitIdx) && splitIdx > 0 && splitIdx < groupCardCount) {
+            splitHandGroupAt(groupIdx, splitIdx);
+        }
+    });
+
+    cardsRowEl.addEventListener("pointermove", (e) => {
+        if (activeDraggedGroupIdx !== null || activeDraggedCardKey) {
+            hideGuide();
+            return;
+        }
+        const boundary = findGroupSplitBoundary(cardsRowEl, e.clientX, 16);
+        if (!boundary) {
+            hideGuide();
+            return;
+        }
+
+        if (splitGuideEl.style.display === "block" && cardsRowEl.dataset.hoverSplitIndex === String(boundary.splitIndex)) {
+            splitGuideEl.style.left = `${boundary.localLeft}px`;
+            return;
+        }
+
+        if (pendingBoundary && pendingBoundary.splitIndex === boundary.splitIndex && showTimer) {
+            pendingBoundary = boundary;
+            return;
+        }
+
+        clearShowTimer();
+        pendingBoundary = boundary;
+        showTimer = setTimeout(() => {
+            const target = pendingBoundary;
+            showTimer = null;
+            pendingBoundary = null;
+            if (target) {
+                applyBoundary(target);
+            }
+        }, SHOW_DELAY_MS);
+    });
+
+    cardsRowEl.addEventListener("pointerleave", (e) => {
+        if (e.relatedTarget === splitGuideEl || splitGuideEl.contains(e.relatedTarget)) return;
+        hideGuide();
+    });
+}
+
+function findGroupSplitBoundary(rowEl, clientX, hitRadiusPx = 22) {
     if (!rowEl || typeof clientX !== "number" || !Number.isFinite(clientX)) return null;
     const cards = Array.from(rowEl.querySelectorAll(".playing-card"));
     if (cards.length < 2) return null;
@@ -2856,16 +3035,17 @@ function findGroupSplitBoundary(rowEl, clientX, hitRadiusPx = 9) {
         const prevRect = cards[i - 1].getBoundingClientRect();
         const currRect = cards[i].getBoundingClientRect();
 
-        const seamX = prevRect.right <= currRect.left
-            ? (prevRect.right + currRect.left) / 2
-            : currRect.left + 2;
+        // Overlapping cards meet at the right card's left edge; non-overlapping meet at the midpoint.
+        const seamX = prevRect.right > currRect.left
+            ? currRect.left
+            : (prevRect.right + currRect.left) / 2;
 
         const dist = Math.abs(clientX - seamX);
         if (dist <= hitRadiusPx && (!best || dist < best.dist)) {
             best = {
                 splitIndex: i,
                 seamX,
-                localLeft: seamX - rowRect.left,
+                localLeft: Math.round(seamX - rowRect.left),
                 dist
             };
         }
@@ -2929,6 +3109,28 @@ function isJokerCard(card) {
     const rawVal = String(card?.value ?? "").trim().toLowerCase();
     const rawSuit = String(card?.suit ?? "").trim().toLowerCase();
     return rawVal === "joker" || rawSuit === "joker" || rawVal === "jkr" || rawSuit === "jkr";
+}
+
+function clearMultiCardDragState() {
+    activeDraggedCardKey = null;
+    activeDraggedFromIndex = null;
+    activeDraggedCardKeys = [];
+    activeDraggedFromIndices = [];
+    activeDraggedGroupIdx = null;
+    draggingHandCardKey = null;
+    reorderInsertIndex = null;
+    lastHandDragClientX = null;
+    removeFloatingCardGhost();
+    removeFloatingGroupGhost();
+
+    document.querySelectorAll(".playing-card").forEach((el) => {
+        el.style.opacity = "";
+        el.style.transform = "";
+        el.classList.remove("is-dragging-reorder", "dragging-hidden-slot", "shift-left", "shift-right");
+    });
+    document.querySelectorAll(".hand-group-cluster.drag-over, .hand-group-cluster.dragging-group").forEach((el) => {
+        el.classList.remove("drag-over", "dragging-group");
+    });
 }
 
 function getCardDisplayParts(card) {
@@ -3756,6 +3958,7 @@ function resetClientGameState() {
     prevMeldCountsForAnim = new Map();
     prevMeldWildCountsForAnim = new Map();
     prevMeldCardCountsForAnim = new Map();
+    prevMeldCardsForAnim = new Map();
     prevTurnPlayerForAnim = null;
     prevCountdownKeyForSound = null;
     prevTurnForChime = null;
@@ -3784,15 +3987,9 @@ function resetClientGameState() {
 function startNewGameLobby() {
     const activeBackSlug = getSavedCardBackSlug() || document.body?.dataset?.cardBack || null;
     preserveCardBackOnNextConnect = Boolean(activeBackSlug);
-    if (activeBackSlug) {
-        document.body.dataset.cardBack = activeBackSlug;
-    }
 
     const activeFrontSlug = getSavedCardFrontSlug() || document.body?.dataset?.cardFront || null;
     preserveCardFrontOnNextConnect = Boolean(activeFrontSlug);
-    if (activeFrontSlug) {
-        document.body.dataset.cardFront = activeFrontSlug;
-    }
 
     if (ws && ws.readyState === WebSocket.OPEN) {
         sendAction("NEW_GAME");
@@ -3801,9 +3998,9 @@ function startNewGameLobby() {
     const socketToClose = ws;
     ws = null;
     if (socketToClose) {
+        socketToClose.onclose = null;
         setTimeout(() => {
             try {
-                socketToClose.onclose = null;
                 socketToClose.close(1000, "Starting new game");
             } catch (err) {}
         }, 80);
@@ -3813,6 +4010,13 @@ function startNewGameLobby() {
     resetClientGameState();
     clearSavedCardBackStorage();
     clearSavedCardFrontStorage();
+
+    if (activeBackSlug) {
+        applyCardBackTheme(activeBackSlug);
+    }
+    if (activeFrontSlug) {
+        applyCardFrontTheme(activeFrontSlug);
+    }
 
     const setupEl = document.getElementById("setup");
     const gameEl = document.getElementById("game");
@@ -3854,6 +4058,16 @@ function connect() {
     } else {
         resetCardBackToFirst();
     }
+    const existingPlayerFrontSlug = getSavedCardFrontSlug(candidateName);
+    if (preserveCardFrontOnNextConnect || existingPlayerFrontSlug) {
+        const frontToKeep = existingPlayerFrontSlug || getSavedCardFrontSlug();
+        if (frontToKeep) {
+            applyCardFrontTheme(frontToKeep);
+        }
+        preserveCardFrontOnNextConnect = false;
+    } else {
+        resetCardFrontToFirst();
+    }
 
     const setupEl = document.getElementById("setup");
     const gameEl = document.getElementById("game");
@@ -3894,8 +4108,7 @@ function connect() {
         }
 
         if (statusEl) {
-            const muteLabel = isMuted ? "🔇 Muted" : "🔊 Sound On";
-            statusEl.innerHTML = `Connected as <strong style="color:#f1c40f;">${candidateName}</strong> <button id="ingame-mute-toggle-btn" type="button" onclick="toggleMuteAudio()" style="margin-left:10px; padding:3px 10px; font-size:12px; background:rgba(10,32,25,0.85); color:#e8f3ef; border:1px solid rgba(255,255,255,0.25); border-radius:999px; cursor:pointer;">${muteLabel}</button>`;
+            statusEl.innerHTML = `Connected as <strong style="color:#f1c40f;">${candidateName}</strong>`;
         }
     };
 
@@ -4010,12 +4223,10 @@ function renderRoundEndScreen(state) {
     const listEl = document.getElementById("round-scoreboard-list");
     const readyListEl = document.getElementById("round-ready-status-list");
     const buttonsContainer = document.getElementById("round-end-buttons");
-    const ingameMuteBtn = document.getElementById("ingame-mute-toggle-btn");
 
     if (lobbyContainer) lobbyContainer.style.display = "none";
     if (activeGameBoard) activeGameBoard.style.display = "none";
     if (roundEndContainer) roundEndContainer.style.display = "block";
-    if (ingameMuteBtn) ingameMuteBtn.style.display = "none";
     resetDiscardPilePreview();
 
     const summary = state.round_summary;
@@ -4096,7 +4307,17 @@ function renderRoundEndScreen(state) {
     listEl.innerHTML = "";
     const rowMap = new Map();
 
-    summary.standings.forEach((entry, idx) => {
+    const prevOrderStandings = [...summary.standings].sort((a, b) => {
+        const aPrev = a.previous_score ?? (a.new_score - (a.went_out ? 0 : (a.round_points ?? 0)));
+        const bPrev = b.previous_score ?? (b.new_score - (b.went_out ? 0 : (b.round_points ?? 0)));
+        const prevDiff = aPrev - bPrev;
+        if (prevDiff !== 0) return prevDiff;
+        const scoreDiff = (a.new_score ?? 0) - (b.new_score ?? 0);
+        if (scoreDiff !== 0) return scoreDiff;
+        return String(a.name).localeCompare(String(b.name));
+    });
+
+    prevOrderStandings.forEach((entry, idx) => {
         const isCurrentPlayer = entry.name === myName;
 
         const rowWrap = document.createElement("div");
@@ -4254,7 +4475,7 @@ function openDetailedScoresModal() {
     let html = `
         <div style="display:flex; flex-direction:column; gap:6px; width:100%; color:#fff; font-size:14px;">
             <div style="display:flex; align-items:center; gap:12px;">
-                <div style="width:38px; flex:0 0 38px; text-align:right; font-weight:800; font-size:15px; color:rgba(248, 250, 252, 0.65);">#</div>
+                <div style="width:38px; flex:0 0 38px; text-align:right; font-weight:800; font-size:15px; color:rgba(248, 250, 252, 0.65);">##</div>
                 <table style="flex:1; min-width:0; border-collapse:collapse; table-layout:fixed; background:rgba(255, 255, 255, 0.08); border-bottom:2px solid #f1c40f; border-radius:8px; overflow:hidden;">
                     <colgroup>
                         <col style="width:45%;">
@@ -4826,7 +5047,7 @@ function renderGame(state, options = {}) {
             countdownDisplay.style.display = "none";
             readyBtn.style.display = "block";
             
-            subtitle.innerText = "Game will begin when all players are Ready!";
+            subtitle.innerText = "Game will begin when all players are ready!";
             renderLobbyRows(pregameAnim.currentOrder, false);
             const cardsPicker = document.getElementById("lobby-cards-picker");
             if (cardsPicker) cardsPicker.style.display = "block";
@@ -5569,6 +5790,8 @@ function renderGame(state, options = {}) {
                 return;
             }
             if (canDrawFromPileNow && state.pile_top) {
+                window._pendingPilePickupActor = myName;
+                window._pendingPilePickupCard = state.pile_top;
                 sendAction("DRAW_FROM_PILE");
             }
         };
@@ -5626,7 +5849,9 @@ function renderGame(state, options = {}) {
                 }
 
                 activeDraggedFromIndex = null;
+                activeDraggedFromIndices = [];
                 activeDraggedCardKey = null;
+                activeDraggedCardKeys = [];
 
                 if (selectedIndices.size > 1) {
                     alert("You can only have one card selected when discarding.");
@@ -5672,13 +5897,9 @@ function renderGame(state, options = {}) {
     const myBuysRemaining = myData.buys_remaining ?? 3;
     const amIInterested = interestedList.includes(myName);
 
-    const muteLabel = isMuted ? "🔇 Muted" : "🔊 Sound On";
-    const muteOpacity = isMuted ? "0.75" : "1";
-    const inlineMuteBtnHtml = `<button id="ingame-mute-toggle-btn" type="button" onclick="toggleMuteAudio()" style="margin-left:10px; padding:3px 10px; font-size:12px; background:rgba(10,32,25,0.85); color:#e8f3ef; border:1px solid rgba(255,255,255,0.25); border-radius:999px; cursor:pointer; opacity:${muteOpacity}; vertical-align:middle;">${muteLabel}</button>`;
-
     const statusMsgEl = document.getElementById("status-msg");
     if (statusMsgEl) {
-        statusMsgEl.innerHTML = `Connected as <strong style="color:#f1c40f;">${myName}</strong> | Buys Left: <strong style="color:#2ecc71;">${myBuysRemaining}</strong>${(!isPreDeal && !isDealVisualPhase && buyWindow.open && amIInterested) ? ` <span class="buy-flag">🚩 Wants to Buy</span>` : ""}${inlineMuteBtnHtml}`;
+        statusMsgEl.innerHTML = `Connected as <strong style="color:#f1c40f;">${myName}</strong> | Buys Left: <strong style="color:#2ecc71;">${myBuysRemaining}</strong>${(!isPreDeal && !isDealVisualPhase && buyWindow.open && amIInterested) ? ` <span class="buy-flag">🚩 Wants to Buy</span>` : ""}`;
 
         let newGroupBtn = document.getElementById("new-group-btn");
         if (!newGroupBtn) {
@@ -5919,8 +6140,18 @@ function renderGame(state, options = {}) {
                 cardEl.draggable = true;
                 cardEl.dataset.cardKey = instKey;
                 cardEl.ondragstart = (e) => {
+                    const isMultiDrag = selectedIndices.has(index) && selectedIndices.size > 1;
+                    const batchIndices = isMultiDrag
+                        ? Array.from(selectedIndices).sort((a, b) => a - b)
+                        : [index];
+                    const batchKeys = batchIndices
+                        .map((idx) => indexToInstanceKey.get(idx) || cardInstanceKeys[idx] || cardKey(myData.hand[idx]))
+                        .filter(Boolean);
+
                     activeDraggedCardKey = instKey;
                     activeDraggedFromIndex = index;
+                    activeDraggedCardKeys = batchKeys;
+                    activeDraggedFromIndices = batchIndices;
                     draggingHandCardKey = instKey;
                     reorderInsertIndex = null;
                     lastHandDragClientX = e.clientX || null;
@@ -5931,6 +6162,7 @@ function renderGame(state, options = {}) {
                         e.dataTransfer.effectAllowed = "move";
                         e.dataTransfer.setData("text/plain", instKey);
                         e.dataTransfer.setData("application/x-rummy-card-key", instKey);
+                        e.dataTransfer.setData("application/x-rummy-card-keys", JSON.stringify(batchKeys));
                         if (typeof e.dataTransfer.setDragImage === "function") {
                             const emptyCanvas = document.createElement("canvas");
                             emptyCanvas.width = 1;
@@ -5940,7 +6172,11 @@ function renderGame(state, options = {}) {
                     }
 
                     requestAnimationFrame(() => {
-                        cardEl.style.opacity = "0.35";
+                        document.querySelectorAll(".playing-card").forEach((el) => {
+                            if (batchKeys.includes(el.dataset.cardKey)) {
+                                el.style.opacity = "0.35";
+                            }
+                        });
                     });
                 };
 
@@ -5948,6 +6184,8 @@ function renderGame(state, options = {}) {
                     cardEl.style.opacity = "";
                     activeDraggedCardKey = null;
                     activeDraggedFromIndex = null;
+                    activeDraggedCardKeys = [];
+                    activeDraggedFromIndices = [];
                     activeDraggedGroupIdx = null;
                     draggingHandCardKey = null;
                     reorderInsertIndex = null;
@@ -5991,23 +6229,45 @@ function renderGame(state, options = {}) {
 
                 cardEl.ondrop = (e) => {
                     if (activeDraggedGroupIdx !== null) return;
-                    const parentRow = cardEl.closest(".hand-group-cards-row");
+                    e.preventDefault();
+                    e.stopPropagation();
+
                     const key = draggingHandCardKey || activeDraggedCardKey;
-                    if (parentRow && key) {
-                        e.preventDefault();
-                        e.stopPropagation();
+                    if (!key) return;
+
+                    const targetCluster = cardEl.closest(".hand-group-cluster");
+                    const targetGroupIdx = targetCluster ? Number(targetCluster.dataset.groupIdx) : NaN;
+                    const sourceCluster = document.querySelector(`.playing-card[data-card-key="${CSS.escape(key)}"]`)?.closest(".hand-group-cluster");
+                    const sourceGroupIdx = sourceCluster ? Number(sourceCluster.dataset.groupIdx) : NaN;
+
+                    let keysToMove = activeDraggedCardKeys.length > 0 ? [...activeDraggedCardKeys] : [key];
+                    if (keysToMove.length <= 1 && e.dataTransfer) {
+                        const rawBatch = e.dataTransfer.getData("application/x-rummy-card-keys");
+                        if (rawBatch) {
+                            try {
+                                const parsed = JSON.parse(rawBatch);
+                                if (Array.isArray(parsed) && parsed.length > 0) keysToMove = parsed;
+                            } catch (_) {}
+                        }
+                    }
+
+                    if (Number.isInteger(targetGroupIdx) && Number.isInteger(sourceGroupIdx) && targetGroupIdx !== sourceGroupIdx) {
+                        const targetRow = cardEl.closest(".hand-group-cards-row");
+                        const dropSlot = targetRow ? getTargetSlotInRow(targetRow, e.clientX, key) : null;
+                        clearMultiCardDragState();
+                        moveCardToGroup(keysToMove, targetGroupIdx, dropSlot);
+                        return;
+                    }
+
+                    const parentRow = cardEl.closest(".hand-group-cards-row");
+                    if (parentRow && typeof parentRow.ondrop === "function") {
                         if (typeof e.clientX === "number" && Number.isFinite(e.clientX) && e.clientX !== 0) {
                             lastHandDragClientX = e.clientX;
                         }
-                        if (typeof parentRow.ondrop === "function") {
-                            parentRow.ondrop(e);
-                        }
-                        return;
+                        parentRow.ondrop(e);
+                    } else {
+                        clearMultiCardDragState();
                     }
-                    e.preventDefault();
-                    e.stopPropagation();
-                    activeDraggedCardKey = null;
-                    activeDraggedFromIndex = null;
                 };
 
                 cardEl.onclick = () => {
@@ -6104,45 +6364,45 @@ function renderGame(state, options = {}) {
                 clusterEl.ondrop = (e) => {
                     e.preventDefault();
                     e.stopPropagation();
-                    clusterEl.classList.remove("drag-over");
 
-                    if (activeDraggedGroupIdx !== null) {
-                        const fromIdx = activeDraggedGroupIdx;
-                        const rect = clusterEl.getBoundingClientRect();
-                        const dropX = (typeof e.clientX === "number" && Number.isFinite(e.clientX) && e.clientX !== 0)
-                            ? e.clientX
-                            : lastGroupDragClientX;
-
-                        const groupCenterX = rect.left + rect.width / 2;
-                        const mergeHalfWidth = Math.max(16, Math.min(rect.width * 0.175, 42));
-                        const droppedDirectlyOnGroup =
-                            gIdx !== fromIdx &&
-                            typeof dropX === "number" &&
-                            Number.isFinite(dropX) &&
-                            Math.abs(dropX - groupCenterX) <= mergeHalfWidth;
-
-                        const dropSlot = getGroupDropSlot(handContainer, e.clientX, fromIdx);
+                    // 1) Group-onto-group drag
+                    if (activeDraggedGroupIdx !== null && activeDraggedGroupIdx !== undefined) {
+                        const sourceGroupIdx = activeDraggedGroupIdx;
+                        const shouldMerge = clusterEl.classList.contains("drag-over") && sourceGroupIdx !== gIdx;
+                        const dropSlot = groupReorderInsertIndex;
 
                         clearGroupReorderIndicators(handContainer);
-                        activeDraggedGroupIdx = null;
-                        document.querySelectorAll(".hand-group-cluster.dragging-group, .hand-group-cluster.drag-over").forEach(el => {
-                            el.classList.remove("dragging-group");
-                            el.classList.remove("drag-over");
-                        });
+                        clearMultiCardDragState();
 
-                        if (droppedDirectlyOnGroup) {
-                            mergeHandGroups(fromIdx, gIdx);
-                        } else {
-                            reorderHandGroupsAtSlot(fromIdx, dropSlot);
+                        if (shouldMerge) {
+                            mergeHandGroups(sourceGroupIdx, gIdx);
+                        } else if (sourceGroupIdx !== gIdx) {
+                            reorderHandGroupsAtSlot(sourceGroupIdx, dropSlot);
                         }
                         return;
                     }
 
-                    const keyToMove = activeDraggedCardKey || (e.dataTransfer && e.dataTransfer.getData("application/x-rummy-card-key"));
-                    activeDraggedCardKey = null;
-                    activeDraggedFromIndex = null;
-                    if (keyToMove) {
-                        moveCardToGroup(keyToMove, gIdx);
+                    // 2) Card / multi-card drop onto cluster
+                    let keysToMove = [];
+                    if (activeDraggedCardKeys.length > 0) {
+                        keysToMove = [...activeDraggedCardKeys];
+                    } else if (e.dataTransfer) {
+                        const rawBatch = e.dataTransfer.getData("application/x-rummy-card-keys");
+                        if (rawBatch) {
+                            try {
+                                const parsed = JSON.parse(rawBatch);
+                                if (Array.isArray(parsed)) keysToMove = parsed;
+                            } catch (_) {}
+                        }
+                        if (keysToMove.length === 0) {
+                            const single = activeDraggedCardKey || e.dataTransfer.getData("application/x-rummy-card-key");
+                            if (single) keysToMove = [single];
+                        }
+                    }
+
+                    clearMultiCardDragState();
+                    if (keysToMove.length > 0) {
+                        moveCardToGroup(keysToMove, gIdx);
                     }
                 };
 
@@ -6188,12 +6448,8 @@ function renderGame(state, options = {}) {
                 };
 
                 cardsRowEl.onmousemove = (e) => {
-                    if (
-                        draggingHandCardKey ||
-                        activeDraggedCardKey ||
-                        activeDraggedGroupIdx !== null ||
-                        groupIndices.length < 2
-                    ) {
+                    if (!activeDraggedCardKey) return;
+                    if (activeDraggedCardKeys.length > 1) {
                         hideSplitGuide();
                         return;
                     }
@@ -6280,20 +6536,44 @@ function renderGame(state, options = {}) {
 
                     e.preventDefault();
                     e.stopPropagation();
-                    
-                    const dropSlot = getTargetSlotInRow(cardsRowEl, e.clientX, movedKey);
+
+                    let batchSnapshot = activeDraggedCardKeys.length > 0 ? [...activeDraggedCardKeys] : [];
+                    if (batchSnapshot.length <= 1 && e.dataTransfer) {
+                        const rawBatch = e.dataTransfer.getData("application/x-rummy-card-keys");
+                        if (rawBatch) {
+                            try {
+                                const parsed = JSON.parse(rawBatch);
+                                if (Array.isArray(parsed) && parsed.length > 1) {
+                                    batchSnapshot = parsed;
+                                }
+                            } catch (_) {}
+                        }
+                    }
+
+                    const dropSlot = reorderInsertIndex !== null
+                        ? reorderInsertIndex
+                        : getTargetSlotInRow(cardsRowEl, e.clientX, movedKey);
+
                     clearReorderIndicators(cardsRowEl);
                     clearNewCardHighlights();
-                    draggingHandCardKey = null;
-                    activeDraggedCardKey = null;
-                    activeDraggedFromIndex = null;
+                    clearMultiCardDragState();
+
+                    const existingKeySet = new Set(
+                        Array.from(cardsRowEl.querySelectorAll(".playing-card"))
+                            .map(el => el.dataset.cardKey)
+                            .filter(Boolean)
+                    );
+                    const keysToInsert = (batchSnapshot.length > 1 && batchSnapshot.includes(movedKey))
+                        ? batchSnapshot.filter(k => existingKeySet.has(k))
+                        : [movedKey];
+                    const insertSet = new Set(keysToInsert);
 
                     const orderedKeys = Array.from(cardsRowEl.querySelectorAll(".playing-card"))
                         .map(el => el.dataset.cardKey)
-                        .filter(k => k && k !== movedKey);
+                        .filter(k => k && !insertSet.has(k));
 
                     const clampedSlot = Math.max(0, Math.min(dropSlot, orderedKeys.length));
-                    orderedKeys.splice(clampedSlot, 0, movedKey);
+                    orderedKeys.splice(clampedSlot, 0, ...keysToInsert);
 
                     const keyToCard = new Map();
                     myData.hand.forEach((c, i) => {
@@ -6304,12 +6584,13 @@ function renderGame(state, options = {}) {
                     const reorderedGroupCards = orderedKeys
                         .map(k => keyToCard.get(k))
                         .filter(Boolean);
-
                     if (reorderedGroupCards.length === 0) return;
 
-                    const movedSet = new Set(orderedKeys);
                     handGroups = handGroups
-                        .map((grp, idx) => idx === gIdx ? [...orderedKeys] : grp.filter(k => !movedSet.has(k)))
+                        .map((grp, idx) => {
+                            const filtered = grp.filter(k => !insertSet.has(k));
+                            return idx === gIdx ? [...orderedKeys] : filtered;
+                        })
                         .filter(grp => grp.length > 0);
 
                     const fullReorderedHand = [];
@@ -6337,7 +6618,14 @@ function renderGame(state, options = {}) {
                     previousHandSnapshot = fullReorderedHand.map(c => ({ value: c.value, suit: c.suit }));
                     selectedIndices.clear();
                     syncHandGroupsWithHand(fullReorderedHand);
-                    renderGame(lastKnownState);
+
+                    const handContainerEl = document.getElementById("my-hand");
+                    if (handContainerEl) {
+                        delete handContainerEl.dataset.lastRenderKey;
+                        delete handContainerEl.dataset.lastHandGroupsKey;
+                    }
+
+                    renderGame(lastKnownState, { resizeHand: true, resizeReason: "group-change", forceResize: true });
 
                     if (ws && ws.readyState === WebSocket.OPEN) {
                         sendAction("REORDER_HAND", { hand: fullReorderedHand });
@@ -6348,6 +6636,7 @@ function renderGame(state, options = {}) {
                     const cardEl = buildCardElementForIndex(idx);
                     if (cardEl) cardsRowEl.appendChild(cardEl);
                 });
+                attachGroupSplitHover(cardsRowEl, gIdx, groupIndices.length);
                 clusterEl.appendChild(cardsRowEl);
                 clusterEl.appendChild(dragHandle);
                 handContainer.appendChild(clusterEl);
@@ -6450,6 +6739,7 @@ function renderGame(state, options = {}) {
     const currentMeldCounts = new Map();
     const currentMeldWildCounts = new Map();
     const currentMeldCardCounts = new Map();
+    const currentMeldCardsForAnim = new Map();
 
     Object.entries(state.players || {}).forEach(([pName, pInfo]) => {
         currentCardCounts.set(pName, pInfo.card_count ?? 0);
@@ -6459,6 +6749,10 @@ function renderGame(state, options = {}) {
             const wildCount = (mObj.cards || []).filter(isWildCard).length;
             currentMeldWildCounts.set(`${pName}:${mIdx}`, wildCount);
             currentMeldCardCounts.set(`${pName}:${mIdx}`, (mObj.cards || []).length);
+            currentMeldCardsForAnim.set(
+                `${pName}:${mIdx}`,
+                (mObj.cards || []).map(c => getCardIdentityKey(c) || cardKey(c))
+            );
         });
     });
 
@@ -6482,6 +6776,11 @@ function renderGame(state, options = {}) {
             evKind.includes("LAY") ||
             evKind.includes("OFF") ||
             evKind.includes("TABLE");
+        const isPilePickupEvent =
+            evKind === "DRAW_FROM_PILE" ||
+            evKind === "PICKUP_DISCARD" ||
+            evKind === "DRAW_DISCARD";
+
         const tableCardsGrew =
             prevTotalTableCardsForAnim !== null && currTotalTableCards > prevTotalTableCardsForAnim;
         const pileTopChanged = JSON.stringify(currentPileTop) !== JSON.stringify(prevPileTopForAnim);
@@ -6493,6 +6792,20 @@ function renderGame(state, options = {}) {
             didPopDiscard = true;
         }
 
+        const pickupActor =
+            (isPilePickupEvent && (ev?.player || ev?.actor)) ||
+            window._pendingPilePickupActor ||
+            null;
+        const pickupCard = ev?.card || prevPileTopForAnim || window._pendingPilePickupCard || null;
+
+        if (isPilePickupEvent && pickupActor && pickupCard && !handledPileChange) {
+            handledPileChange = true;
+            window._pendingPilePickupActor = null;
+            window._pendingPilePickupCard = null;
+            animateFlyingCard("to_player", pickupActor, pickupCard, true);
+            playCardFlick(80);
+        }
+
         Object.entries(state.players || {}).forEach(([pName, pInfo]) => {
             const prevCount = prevCardCountsForAnim.get(pName) ?? 0;
             const currCount = pInfo.card_count ?? 0;
@@ -6501,10 +6814,12 @@ function renderGame(state, options = {}) {
                 const diff = currCount - prevCount;
                 const deckDropped = currentDeckCount < prevDeckCountForAnim;
 
-                if (!deckDropped && prevPileTopForAnim && !didPopDiscard && discardStack.length > 0) {
-                    popDiscardStackCard();
+                if (!deckDropped && prevPileTopForAnim && !didPopDiscard && !handledPileChange && (isBuyEvent || ev?.player === pName || window._pendingPilePickupActor === pName)) {
+                    if (discardStack.length > 0) popDiscardStackCard();
                     didPopDiscard = true;
                     handledPileChange = true;
+                    window._pendingPilePickupActor = null;
+                    window._pendingPilePickupCard = null;
                     animateFlyingCard("to_player", pName, prevPileTopForAnim, true);
                     playCardFlick(80);
                 } else if (deckDropped) {
@@ -6557,10 +6872,27 @@ function renderGame(state, options = {}) {
                 const currCards = (mObj.cards || []).length;
                 if (prevCards !== undefined && currCards > prevCards && state.current_turn) {
                     const meldEl = findMeldElement(pName, mIdx);
-                    const addedCount = currCards - prevCards;
-                    const sampleCard = (mObj.cards && mObj.cards[mObj.cards.length - 1]) || { value: "A", suit: "♠" };
-                    for (let i = 0; i < Math.min(addedCount, 3); i++) {
-                        animateFlyingCard("to_meld", state.current_turn, sampleCard, false, meldEl);
+                    const prevKeys = prevMeldCardsForAnim.get(key) || [];
+                    const remainingPrevKeys = [...prevKeys];
+                    const addedCards = [];
+
+                    for (const c of (mObj.cards || [])) {
+                        const k = getCardIdentityKey(c) || cardKey(c);
+                        const foundIdx = remainingPrevKeys.indexOf(k);
+                        if (foundIdx !== -1) {
+                            remainingPrevKeys.splice(foundIdx, 1);
+                        } else {
+                            addedCards.push(c);
+                        }
+                    }
+
+                    const cardsToFly = addedCards.length > 0
+                        ? addedCards
+                        : [(mObj.cards && mObj.cards[mObj.cards.length - 1]) || { value: "A", suit: "♠" }];
+                    const addedCount = addedCards.length > 0 ? addedCards.length : (currCards - prevCards);
+
+                    for (let i = 0; i < Math.min(cardsToFly.length, 3); i++) {
+                        animateFlyingCard("to_meld", state.current_turn, cardsToFly[i], false, meldEl);
                     }
                     playCardFlick(140);
                     playMeldTap(addedCount);
@@ -6622,5 +6954,6 @@ function renderGame(state, options = {}) {
     prevMeldCountsForAnim = currentMeldCounts;
     prevMeldWildCountsForAnim = currentMeldWildCounts;
     prevMeldCardCountsForAnim = currentMeldCardCounts;
+    prevMeldCardsForAnim = currentMeldCardsForAnim;
     prevTurnPlayerForAnim = state.current_turn;
 }

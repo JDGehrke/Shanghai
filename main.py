@@ -15,14 +15,14 @@ app = FastAPI()
 # =============================================================================
 # 0. Time and Round Variables
 # =============================================================================
-CARDS_DEALT = 11
+CARDS_DEALT = 7
 
 DEAL_MINIGAME_SECONDS = 10
-EVAL_WINDOW_SECONDS = 20
+EVAL_WINDOW_SECONDS = 5
 BUY_WINDOW_SECONDS = 5
 
 SPIN_DURATION_SECONDS = 3
-GAME_START_COUNTDOWN_SECONDS = 5
+GAME_START_COUNTDOWN_SECONDS = 3
 NEXT_ROUND_COUNTDOWN_SECONDS = 3
 ROUND_END_PAUSE_SECONDS = 3
 
@@ -30,8 +30,8 @@ ROUND_CONTRACTS = {
     1: [{"type": "Set", "size": 3}, {"type": "Set", "size": 3}],
     2: [{"type": "Set", "size": 3}, {"type": "Run", "size": 4}],
     3: [{"type": "Run", "size": 4}, {"type": "Run", "size": 4}],
-    4: [{"type": "Set", "size": 3}, {"type": "Set", "size": 3}, {"type": "Set", "size": 3}],
-    5: [{"type": "Set", "size": 3}, {"type": "Run", "size": 7}],
+    #4: [{"type": "Set", "size": 3}, {"type": "Set", "size": 3}, {"type": "Set", "size": 3}],
+    #5: [{"type": "Set", "size": 3}, {"type": "Run", "size": 7}],
     #6: [{"type": "Set", "size": 3}, {"type": "Set", "size": 3}, {"type": "Run", "size": 5}],
     #7: [{"type": "Run", "size": 4}, {"type": "Run", "size": 4}, {"type": "Run", "size": 4}],
     #8: [{"type": "Set", "size": 3}, {"type": "Run", "size": 10}],
