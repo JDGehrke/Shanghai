@@ -903,20 +903,18 @@
             font-size: 13px;
         }
 
-        .playing-card.selected {
-            border: 3px solid #3498db !important;
-            transform: translateY(-10px);
-            box-shadow: 0 6px 16px rgba(52, 152, 219, 0.5);
-        }
         .playing-card.new-draw {
-            border: 2px solid #2ecc71 !important;
+            border-color: #2ecc71 !important;
             box-shadow: 0 0 12px rgba(46, 204, 113, 0.65);
         }
+
+        .playing-card.selected,
         .playing-card.new-draw.selected {
-            border: 3px solid #3498db !important;
-            box-shadow: 0 6px 16px rgba(52, 152, 219, 0.55) !important;
+            border-color: #3498db !important;
             transform: translateY(-10px) !important;
+            box-shadow: 0 0 0 1.5px #3498db, 0 6px 16px rgba(52, 152, 219, 0.55) !important;
         }
+
         .playing-card .new-badge {
             position: absolute;
             bottom: 3px;
@@ -982,6 +980,13 @@
         }
         .out-stamp.stamp-clean-deal::after {
             border-color: rgba(46, 204, 113, 0.75);
+        }
+        .out-stamp.stamp-clean-deal.center-card-stamp {
+            padding: 8px 16px;
+            border-radius: 8px;
+            font-weight: 900;
+            letter-spacing: 0.08em;
+            box-shadow: 0 12px 28px rgba(0, 0, 0, 0.55);
         }
 
         #deal-meter-panel {
@@ -1343,7 +1348,7 @@
                 <!-- Center Bottom: Inline Contract Builder or Table-Play Banner -->
                 <div class="center-bottom">
                     <div id="inline-laydown-container" style="display:none; width:100%; max-width:680px; background:rgba(10, 30, 24, 0.85); border:2px solid #f1c40f; border-radius:10px; padding:12px 15px; text-align:center;">
-                        <div style="font-weight:bold; color:#f1c40f; margin-bottom:10px; font-size:14px;">Select cards in your hand, then click a Meld group below to assign them</div>
+                        <div style="font-weight:bold; color:#f1c40f; margin-bottom:10px; font-size:14px;">Select or Drag to Lay Down</div>
                         <div id="inline-slots-container" style="display:flex; flex-wrap:wrap; gap:12px; justify-content:center; align-items:flex-start; margin-bottom:12px;"></div>
                         <div style="display:flex; justify-content:center; gap:10px;">
                             <button onclick="cancelInlineLaydown()" style="background:#7f8c8d; color:#fff; padding:8px 16px;">Cancel</button>
@@ -1383,7 +1388,7 @@
             <div style="background:#1e272e; padding:24px; border-radius:12px; border:2px solid #f1c40f; max-width:700px; width:90%; box-shadow:0 8px 32px rgba(0,0,0,0.7);">
                 <h3 style="color:#f1c40f; margin-top:0; text-align:center;">📊 Detailed Scores 📊</h3>
                 <div id="crosstable-container" style="overflow-x:auto; margin:20px 0;"></div>
-                <button onclick="closeDetailedScores()" style="width:100%; padding:12px; background:#7f8c8d; color:#fff; font-weight:bold; border-radius:6px; cursor:pointer;">Close Crosstab</button>
+                <button onclick="closeDetailedScores()" style="width:100%; padding:12px; background:#e74c3c; color:#fff; font-weight:bold; border-radius:6px; cursor:pointer;">Close</button>
             </div>
         </div>
     </div>

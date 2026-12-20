@@ -28,6 +28,7 @@ let playedDealAnimKey = null;
 
 let activeDealSequenceTimer = null;
 let activeDealSeq = null;
+let lastHandledStateSeq = null;
 let dealStepIndex = 0;
 let activeDealCardsPerPlayer = 0;
 let lastAnimatedDealKey = null;
@@ -38,6 +39,7 @@ let evalWindowOpenedForDeal = false;
 let revealedDealSeq = null;
 let visibleGroupsWithOrigIdx = [];
 let pendingAutoNewGroupKeys = [];
+let prevTotalTableCardsForAnim = null;
 
 // --- Discard History ---
 let discardHistory = [];
@@ -852,76 +854,9 @@ function lockDealMeterNow() {
     const isClean = stoppedVal === totalTargetCards;
 
     showDealMeterOutcome(stoppedVal, totalTargetCards, isClean);
-
-    if (isClean && typeof triggerCleanDealBroadcastVisual === "function") {
-        triggerCleanDealBroadcastVisual({
-            seq: `local-${Date.now()}`,
-            player: myName,
-            target: totalTargetCards,
-            stopped_value: stoppedVal,
-            bonus: -20
-        });
-    }
     playCardFlick(220);
 
-    setTimeout(() => {
-        sendAction("LOCK_DEAL_METER", { stoppedValue: stoppedVal });
-    }, 1000);
-}
-
-function triggerCleanDealBroadcastVisual(eventObj) {
-    if (!eventObj || !eventObj.player) return;
-    if (eventObj.player === myName) return;
-
-    const playerName = eventObj.player;
-
-    if (typeof attachPlayerStamp === "function") {
-        attachPlayerStamp(playerName, "CLEAN_DEAL");
-    }
-
-    const targetEl =
-        document.querySelector(`[data-player="${CSS.escape(playerName)}"]`) ||
-        document.getElementById(`player-${playerName}`) ||
-        document.body;
-
-    const stampFlyer = document.createElement("div");
-    stampFlyer.textContent = "CLEAN DEAL";
-    stampFlyer.style.position = "fixed";
-    stampFlyer.style.left = "50%";
-    stampFlyer.style.top = "38%";
-    stampFlyer.style.transform = "translate(-50%, -50%) scale(2.1) rotate(-14deg)";
-    stampFlyer.style.zIndex = "10000";
-    stampFlyer.style.padding = "8px 16px";
-    stampFlyer.style.border = "3px solid #22c55e";
-    stampFlyer.style.borderRadius = "8px";
-    stampFlyer.style.color = "#22c55e";
-    stampFlyer.style.background = "rgba(20, 83, 45, 0.92)";
-    stampFlyer.style.fontWeight = "900";
-    stampFlyer.style.letterSpacing = "0.08em";
-    stampFlyer.style.pointerEvents = "none";
-    stampFlyer.style.transition = "transform 420ms cubic-bezier(0.22, 1, 0.36, 1), opacity 420ms ease-out";
-    stampFlyer.style.opacity = "1";
-    document.body.appendChild(stampFlyer);
-
-    const rect = targetEl.getBoundingClientRect();
-    const destX = rect.left + rect.width / 2;
-    const destY = rect.top + rect.height / 2;
-
-    requestAnimationFrame(() => {
-        stampFlyer.style.left = `${destX}px`;
-        stampFlyer.style.top = `${destY}px`;
-        stampFlyer.style.transform = "translate(-50%, -50%) scale(1) rotate(-10deg)";
-        stampFlyer.style.opacity = "0.95";
-    });
-
-    if (typeof playStampSlam === "function") {
-        playStampSlam(true);
-    }
-
-    setTimeout(() => {
-        stampFlyer.style.opacity = "0";
-        setTimeout(() => stampFlyer.remove(), 220);
-    }, 1100);
+    sendAction("LOCK_DEAL_METER", { stoppedValue: stoppedVal });
 }
 
 function clearDealSequenceAnimation() {
@@ -1256,7 +1191,7 @@ if (!windowTimerInterval) {
         if (evalExpired || buyExpired) {
             if (evalExpired) evalEndsAtMs = 0;
             if (buyExpired) buyEndsAtMs = 0;
-            renderGameCurrentState();
+            renderGame(lastKnownState, { skipHandResize: true });
             return;
         }
 
@@ -1427,6 +1362,33 @@ function getCardIdentityKey(card) {
     return `${normVal}|${normSuit}`;
 }
 
+function getDiscardEventKey(state) {
+    const ev = state?.recent_event;
+    const pile = Array.isArray(state?.discard_pile) ? state.discard_pile : [];
+    const topCard = pile.length ? pile[pile.length - 1] : (state?.pile_top ?? null);
+    const topKey = typeof topCard === "string"
+        ? topCard
+        : `${topCard?.rank ?? ""}-${topCard?.suit ?? ""}`;
+
+    // Prefer a monotonic server sequence/event ID if your broadcast includes one.
+    const eventSeq =
+        state?.discard_seq ??
+        state?.state_seq ??
+        ev?.seq ??
+        ev?.event_id ??
+        ev?.timestamp ??
+        "";
+
+    const isDiscardEvent = ev?.kind === "DISCARD" || ev?.type === "DISCARD";
+    return [
+        isDiscardEvent ? "DISCARD" : "OTHER",
+        eventSeq,
+        ev?.player ?? ev?.actor ?? "",
+        pile.length,
+        topKey,
+    ].join("|");
+}
+
 function removeTopCardFromDiscardHistory(card) {
     if (!Array.isArray(discardHistory) || discardHistory.length === 0) return;
 
@@ -1444,67 +1406,79 @@ function removeTopCardFromDiscardHistory(card) {
     }
 }
 
+function resetDiscardPilePreview() {
+    discardStack = [];
+    discardHistory = [];
+    prevDiscardPileTopForStack = null;
+    discardHistoryOpen = false;
+    suppressNextDiscardClick = false;
+    discardPointerDownPos = null;
+    discardSpreadScrollOffset = 0;
+    lastSyncedPileTop = null;
+    lastSeenPileTopKey = null;
+    if (discardLongPressTimer) {
+        clearTimeout(discardLongPressTimer);
+        discardLongPressTimer = null;
+    }
+    hideDiscardHistoryStrip();
+}
+
+const MAX_DISCARD_STACK = 30;
+const MAX_DISCARD_HISTORY = 15;
+let discardStack = [];
+let prevDiscardPileTopForStack = null;
+
+function cloneDiscardCard(card) {
+    if (!card || card.value === undefined || card.suit === undefined) return null;
+    return { value: card.value, suit: card.suit };
+}
+
+function sameDiscardCard(a, b) {
+    if (!a || !b) return false;
+    return getCardIdentityKey(a) === getCardIdentityKey(b);
+}
+
+function pushDiscardStackCard(card) {
+    if (!card || card.value === undefined || card.suit === undefined) return;
+    discardStack.push({ value: card.value, suit: card.suit });
+    if (discardStack.length > MAX_DISCARD_STACK) discardStack.shift();
+    discardHistory = discardStack.slice(-MAX_DISCARD_HISTORY);
+}
+
+function popDiscardStackCard() {
+    const popped = discardStack.pop() || null;
+    discardHistory = discardStack.slice(-MAX_DISCARD_HISTORY);
+    return popped;
+}
+
 function syncDiscardHistoryWithState(state) {
     if (!state || state.status !== "PLAYING") return;
 
     const pileList = extractDiscardPileList(state);
     if (pileList) {
-        discardHistory = pileList
+        discardStack = pileList
             .filter(c => c && c.value !== undefined && c.suit !== undefined)
-            .slice(-15)
+            .slice(-MAX_DISCARD_STACK)
             .map(c => ({ value: c.value, suit: c.suit }));
-        const top = discardHistory[discardHistory.length - 1];
-        lastSeenPileTopKey = top ? getCardIdentityKey(top) : null;
+        discardHistory = discardStack.slice(-MAX_DISCARD_HISTORY);
         return;
     }
 
-    const pileTopCard = state.pile_top || null;
-    const prevTopCard = prevPileTopForAnim || null;
-    const prevTopKey = getCardIdentityKey(prevTopCard);
-    const currTopKey = getCardIdentityKey(pileTopCard);
-
-    let aPlayerGainedCard = false;
-    if (prevCardCountsForAnim && prevCardCountsForAnim.size > 0 && state.players) {
-        for (const [pName, prevCount] of prevCardCountsForAnim.entries()) {
-            const currCount = state.players[pName]?.card_count ?? 0;
-            if (currCount > prevCount) {
-                aPlayerGainedCard = true;
-                break;
-            }
-        }
-    }
-
-    const topCardWasRemoved =
-        prevTopKey !== null &&
-        currTopKey !== prevTopKey &&
-        (aPlayerGainedCard || state.recent_event?.kind === "BOUGHT");
-
-    if (topCardWasRemoved) {
-        removeTopCardFromDiscardHistory(prevTopCard);
-        lastSeenPileTopKey = currTopKey;
-        return;
-    }
-
-    if (!pileTopCard) {
+    if (!state.pile_top) {
+        discardStack = [];
         discardHistory = [];
-        lastSeenPileTopKey = null;
         return;
     }
 
-    if (lastSeenPileTopKey === null) {
-        lastSeenPileTopKey = currTopKey;
-        discardHistory = [{ value: pileTopCard.value, suit: pileTopCard.suit }];
-        return;
-    }
+    const ev = state.recent_event || null;
+    const evKind = ev?.kind || ev?.type || "";
+    const isInitialSeedWithoutDiscardEvent =
+        discardStack.length === 0 &&
+        prevCardCountsForAnim.size === 0 &&
+        evKind !== "DISCARD";
 
-    if (currTopKey === lastSeenPileTopKey) {
-        return;
-    }
-
-    lastSeenPileTopKey = currTopKey;
-    discardHistory.push({ value: pileTopCard.value, suit: pileTopCard.suit });
-    if (discardHistory.length > 15) {
-        discardHistory.shift();
+    if (isInitialSeedWithoutDiscardEvent) {
+        pushDiscardStackCard(state.pile_top);
     }
 }
 
@@ -2168,40 +2142,110 @@ function clearReorderIndicators(rowEl) {
     });
 }
 
-function fitHandRowToContainer(handContainer) {
+const handResizeState = {
+    lastKey: "",
+    pendingReason: null,
+    pendingOptions: null,
+    rafId: null,
+};
+
+function computeHandLayoutKey(state, handEl) {
+    const handCount = Array.isArray(state?.players?.[myName]?.hand)
+        ? state.players[myName].hand.length
+        : 0;
+    const groupCount = Array.isArray(handGroups) ? handGroups.length : 0;
+    const isCompact = window.innerWidth <= 768 ? 1 : 0;
+    return `${handCount}|${groupCount}|${isCompact}`;
+}
+
+function requestHandResize(reason = "action", options = {}) {
+    handResizeState.pendingReason = reason;
+    handResizeState.pendingOptions = {
+        force: Boolean(options.force),
+        allowSpacingUpdate: options.allowSpacingUpdate !== false,
+    };
+    if (handResizeState.rafId !== null) return;
+    //console.log("[handResize]", reason, options, "eval:", lastKnownState?.eval_window?.open, "buy:", lastKnownState?.buy_window?.open);
+
+    handResizeState.rafId = requestAnimationFrame(() => {
+        handResizeState.rafId = null;
+        const handEl = document.getElementById("my-hand");
+        const state = lastKnownState;
+        const reasonNow = handResizeState.pendingReason;
+        const opts = handResizeState.pendingOptions || { force: false, allowSpacingUpdate: true };
+
+        handResizeState.pendingReason = null;
+        handResizeState.pendingOptions = null;
+
+        if (!handEl || !state) return;
+
+        const nextKey = computeHandLayoutKey(state, handEl);
+        if (reasonNow === "forced" || opts.force || nextKey !== handResizeState.lastKey) {
+            fitHandRowToContainer(handEl, {
+                force: reasonNow === "forced" || opts.force,
+                allowSpacingUpdate: opts.allowSpacingUpdate,
+            });
+            handResizeState.lastKey = nextKey;
+        }
+    });
+}
+
+function fitHandRowToContainer(handContainer, options = {}) {
     if (!handContainer) return;
 
+    const { force = false, allowSpacingUpdate = true } = options;
     const clusters = Array.from(handContainer.querySelectorAll(".hand-group-cluster"));
     const allCards = Array.from(handContainer.querySelectorAll(".playing-card"));
     if (allCards.length === 0) return;
 
+    const singletonCount = clusters.filter(
+        (cl) => cl.querySelectorAll(".playing-card").length === 1
+    ).length;
+    const groupSignature = `${clusters.length}:${singletonCount}`;
+    const signatureChanged = handContainer.dataset.lastGroupSignature !== groupSignature;
+
     const manyGroups = clusters.length >= 7;
     const tightGroups = clusters.length >= 10;
+    const overlapPx = tightGroups ? 34 : (manyGroups ? 28 : 20);
+    const tierKey = `${tightGroups ? "t" : (manyGroups ? "m" : "n")}:${overlapPx}`;
 
-    handContainer.style.display = "flex";
-    handContainer.style.flexWrap = "wrap";
-    handContainer.style.justifyContent = "center";
-    handContainer.style.alignItems = "flex-start";
-    handContainer.style.alignContent = "flex-start";
-    handContainer.style.gap = tightGroups ? "4px 5px" : "6px 8px";
-    handContainer.style.overflowX = "hidden";
-    handContainer.style.overflowY = "visible";
+    const needsSpacingPass =
+        allowSpacingUpdate &&
+        (force || signatureChanged || !handContainer.dataset.layoutInitialized || handContainer.dataset.appliedOverlapTier !== tierKey);
 
-    clusters.forEach((cluster) => {
-        const rowCards = Array.from(cluster.querySelectorAll(".playing-card"));
-        const isSingleton = rowCards.length === 1;
+    if (needsSpacingPass) {
+        handContainer.dataset.lastGroupSignature = groupSignature;
+        handContainer.dataset.appliedOverlapTier = tierKey;
+        handContainer.dataset.layoutInitialized = "true";
 
-        cluster.style.flex = "0 0 auto";
-        cluster.style.padding = (manyGroups && isSingleton) ? "2px" : "4px";
+        handContainer.style.display = "flex";
+        handContainer.style.flexWrap = "wrap";
+        handContainer.style.justifyContent = "center";
+        handContainer.style.alignItems = "flex-start";
+        handContainer.style.alignContent = "flex-start";
+        handContainer.style.gap = tightGroups ? "4px 5px" : "6px 8px";
+        handContainer.style.overflowX = "hidden";
+        handContainer.style.overflowY = "visible";
 
-        const overlapPx = tightGroups ? 34 : (manyGroups ? 28 : 20);
-        rowCards.forEach((card, idx) => {
-            card.style.width = "";
-            card.style.height = "";
-            card.style.fontSize = "";
-            card.style.marginLeft = idx > 0 ? `-${overlapPx}px` : "0px";
+        clusters.forEach((cluster) => {
+            const rowCards = Array.from(cluster.querySelectorAll(".playing-card"));
+            const isSingleton = rowCards.length === 1;
+
+            cluster.style.flex = "0 0 auto";
+            cluster.style.padding = (manyGroups && isSingleton) ? "2px" : "4px";
+
+            rowCards.forEach((card, idx) => {
+                if (card.classList.contains("dragging-hidden-slot")) return;
+                card.style.width = "";
+                card.style.height = "";
+                card.style.fontSize = "";
+                const targetMargin = idx > 0 ? `-${overlapPx}px` : "0px";
+                if (card.style.marginLeft !== targetMargin) {
+                    card.style.marginLeft = targetMargin;
+                }
+            });
         });
-    });
+    }
 
     const controlsEl = document.getElementById("player-controls-container");
     const myPlayer = lastKnownState?.players?.[myName];
@@ -2216,18 +2260,28 @@ function fitHandRowToContainer(handContainer) {
     });
 
     const needsTwoRows = notLaidDown && uniqueRowTops.length > 1;
+    const rowStateKey = `${notLaidDown ? 1 : 0}:${needsTwoRows ? 2 : 1}`;
+    const nextMinHeight = needsTwoRows ? "210px" : "126px";
+    const nextMarginTop = needsTwoRows ? "-14px" : "0px";
 
     handContainer.style.height = "auto";
-    handContainer.style.minHeight = needsTwoRows ? "210px" : "126px";
     handContainer.style.maxHeight = "none";
     handContainer.style.overflow = "visible";
 
-    if (controlsEl) {
-        controlsEl.style.position = "relative";
-        controlsEl.style.zIndex = "5";
-        controlsEl.style.transition = "margin-top 180ms ease";
-        controlsEl.style.marginTop = needsTwoRows ? "-14px" : "0px";
-        controlsEl.style.transform = "translateY(0px)";
+    if (handContainer.dataset.lastRowStateKey !== rowStateKey) {
+        handContainer.dataset.lastRowStateKey = rowStateKey;
+        if (handContainer.style.minHeight !== nextMinHeight) {
+            handContainer.style.minHeight = nextMinHeight;
+        }
+        if (controlsEl) {
+            controlsEl.style.position = "relative";
+            controlsEl.style.zIndex = "5";
+            controlsEl.style.transition = "none";
+            if (controlsEl.style.marginTop !== nextMarginTop) {
+                controlsEl.style.marginTop = nextMarginTop;
+            }
+            controlsEl.style.transform = "translateY(0px)";
+        }
     }
 }
 
@@ -2266,7 +2320,7 @@ function handleNewGroupAction() {
             normalizeHandGroups();
             pendingNewGroup = false;
             selectedIndices.clear();
-            renderGameCurrentState();
+            renderGame(lastKnownState, { resizeHand: true, resizeReason: "group-change", forceResize: true });
         }
         return;
     }
@@ -2700,7 +2754,7 @@ function moveCardToGroup(cardKeyToMove, targetGroupIndex) {
     previousHandSnapshot = reorderedHand.map(c => ({ value: c.value, suit: c.suit }));
     selectedIndices.clear();
     syncHandGroupsWithHand(reorderedHand);
-    renderGameCurrentState();
+    renderGame(lastKnownState, { resizeHand: true, resizeReason: "group-change", forceResize: true });
     if (ws && ws.readyState === WebSocket.OPEN) {
         sendAction("REORDER_HAND", { hand: reorderedHand });
     }
@@ -2783,7 +2837,7 @@ function splitHandGroupAt(groupIdx, splitIndex) {
     previousHandSnapshot = reorderedHand.map(c => ({ value: c.value, suit: c.suit }));
     selectedIndices.clear();
     syncHandGroupsWithHand(reorderedHand);
-    renderGameCurrentState();
+    renderGame(lastKnownState, { resizeHand: true, resizeReason: "group-change", forceResize: true });
 
     if (ws && ws.readyState === WebSocket.OPEN) {
         sendAction("REORDER_HAND", { hand: reorderedHand });
@@ -3394,7 +3448,7 @@ function renderInlineSlots() {
         label.style.fontSize = "12px";
         label.style.color = "#f1c40f";
         label.style.fontWeight = "bold";
-        label.innerText = `${groupType} ${meldIdx + 1} (${meldSize} Cards)`;
+        label.innerText = `${groupType} ${meldIdx + 1}`;
         meldGroup.appendChild(label);
 
         const slotsRow = document.createElement("div");
@@ -3590,6 +3644,7 @@ async function submitInlineLaydown() {
     sendAction("SUBMIT_LAYDOWN", { contract: contractPayload });
     selectedIndices.clear();
     clearNewCardHighlights();
+    if (lastKnownState) renderGame(lastKnownState, { resizeHand: true, resizeReason: "laydown" });
 }
 
 function startInlineTablePlay() {
@@ -3646,6 +3701,7 @@ async function playSelectedOnMeld(targetPlayer, meldIndex) {
     isTablePlayActive = false;
     selectedIndices.clear();
     clearNewCardHighlights();
+    if (lastKnownState) renderGame(lastKnownState, { resizeHand: true, resizeReason: "table-play" });
 }
 
 function renderGameCurrentState() {
@@ -3678,6 +3734,13 @@ function resetClientGameState() {
     cardInstanceKeys = [];
     visibleGroupsWithOrigIdx = [];
     pendingAutoNewGroupKeys = [];
+    const handElOnReset = document.getElementById("my-hand");
+    if (handElOnReset) {
+        delete handElOnReset.dataset.lastRenderKey;
+        delete handElOnReset.dataset.lastGroupSignature;
+        delete handElOnReset.dataset.appliedOverlapTier;
+        delete handElOnReset.dataset.layoutInitialized;
+    }
     activeDraggedCardKey = null;
     activeDraggedFromIndex = null;
     activeDraggedGroupIdx = null;
@@ -3686,6 +3749,7 @@ function resetClientGameState() {
     activeDealSeq = null;
     evalEndsAtMs = 0;
     buyEndsAtMs = 0;
+    persistentRoundWinners = {};
     prevDeckCountForAnim = null;
     prevPileTopForAnim = null;
     prevCardCountsForAnim = new Map();
@@ -3700,21 +3764,14 @@ function resetClientGameState() {
     lastAnimatedDealKey = null;
     dealAnimFinishedAtMs = 0;
     revealedDealSeq = null;
-
-    discardHistory = [];
-    discardHistoryOpen = false;
-    suppressNextDiscardClick = false;
-    discardPointerDownPos = null;
-    discardSpreadScrollOffset = 0;
-    activeDiscardPileEl = null;
-    lastSyncedPileTop = null;
-    lastSeenPileTopKey = null;
-    if (discardLongPressTimer) {
-        clearTimeout(discardLongPressTimer);
-        discardLongPressTimer = null;
-    }
-    const existingStrip = document.getElementById("discard-history-strip");
-    if (existingStrip) existingStrip.remove();
+    lastHandledStateSeq = null;
+    window.__lastCleanDealSeq = null;
+    window.__lastRenderedEventKey = null;
+    handResizeState.lastKey = "";
+    handResizeState.pendingReason = null;
+    handResizeState.pendingOptions = null;
+    document.querySelectorAll(".out-stamp.stamp-clean-deal, .clean-deal-deck-flyer").forEach((el) => el.remove());
+    resetDiscardPilePreview();
 
     if (stampClearTimer) {
         clearTimeout(stampClearTimer);
@@ -3849,17 +3906,16 @@ function connect() {
                 return;
             }
             if (data.type === "ERROR") {
-                playSoftErrorTap();
                 rejectedByServer = true;
                 const msg = data.message || "Not a valid Set/Run, try again!";
-                isTablePlayActive = false;
-                selectedIndices.clear();
                 const alreadyInGame = Boolean(
                     lastKnownState &&
                     lastKnownState.status === "PLAYING" &&
                     lastKnownState.players &&
                     lastKnownState.players[candidateName]
                 );
+
+                handleGameState(data, { source: "ws" });
 
                 if (!alreadyInGame) {
                     myName = "";
@@ -3870,24 +3926,13 @@ function connect() {
                         inputEl.value = "";
                         inputEl.focus();
                     }
-                } else if (lastKnownState) {
-                    renderGame(lastKnownState);
                 }
 
                 alert(msg);
                 return;
             }
-            const nextState = data.state || data;
-            if (nextState && nextState.players) {
-                if (isLaydownActive && nextState.players[myName]?.has_laid_down) {
-                    isLaydownActive = false;
-                    assignedHandIndices = {};
-                    selectedIndices.clear();
-                    clearNewCardHighlights();
-                }
-                updateNewCardHighlights(nextState);
-                renderGame(nextState);
-            }
+
+            handleGameState(data, { source: "ws" });
         } catch (err) {
             console.error("Failed to parse server message:", err, event.data);
         }
@@ -3945,6 +3990,7 @@ function discardSelected() {
     sendAction("DISCARD", { cardIndex: cardIndex });
     selectedIndices.clear();
     clearNewCardHighlights();
+    if (lastKnownState) renderGame(lastKnownState, { resizeHand: true, resizeReason: "discard" });
 }
 
 function toggleCardSelection(cardElement, index) {
@@ -3970,6 +4016,7 @@ function renderRoundEndScreen(state) {
     if (activeGameBoard) activeGameBoard.style.display = "none";
     if (roundEndContainer) roundEndContainer.style.display = "block";
     if (ingameMuteBtn) ingameMuteBtn.style.display = "none";
+    resetDiscardPilePreview();
 
     const summary = state.round_summary;
     if (!summary || !listEl) return;
@@ -4049,15 +4096,38 @@ function renderRoundEndScreen(state) {
     listEl.innerHTML = "";
     const rowMap = new Map();
 
-    summary.standings.forEach((entry) => {
+    summary.standings.forEach((entry, idx) => {
+        const isCurrentPlayer = entry.name === myName;
+
+        const rowWrap = document.createElement("div");
+        rowWrap.className = "round-rank-row";
+        rowWrap.style.display = "flex";
+        rowWrap.style.alignItems = "center";
+        rowWrap.style.gap = "12px";
+        rowWrap.style.transition = "transform 0.65s cubic-bezier(0.22, 1, 0.36, 1)";
+
+        const rankBadge = document.createElement("div");
+        rankBadge.style.width = "38px";
+        rankBadge.style.flex = "0 0 38px";
+        rankBadge.style.textAlign = "right";
+        rankBadge.style.fontWeight = "800";
+        rankBadge.style.fontSize = "16px";
+        rankBadge.style.color = isCurrentPlayer ? "#f8fafc" : "rgba(248, 250, 252, 0.65)";
+        rankBadge.innerText = `#${idx + 1}`;
+
         const row = document.createElement("div");
+        row.style.flex = "1";
         row.style.display = "flex";
         row.style.justifyContent = "space-between";
         row.style.alignItems = "center";
         row.style.padding = "12px 16px";
         row.style.borderRadius = "8px";
-        row.style.background = "rgba(255,255,255,0.1)";
-        row.style.transition = "transform 0.65s cubic-bezier(0.22, 1, 0.36, 1), background 0.3s ease";
+        row.style.background = isCurrentPlayer ? "rgba(248, 250, 252, 0.14)" : "rgba(255,255,255,0.08)";
+        row.style.border = isCurrentPlayer ? "1px solid rgba(248, 250, 252, 0.36)" : "1px solid transparent";
+        row.style.boxShadow = isCurrentPlayer
+            ? "inset 3px 0 0 rgba(248, 250, 252, 0.85), 0 0 12px rgba(248, 250, 252, 0.08)"
+            : "none";
+        row.style.transition = "background 0.3s ease, border-color 0.3s ease, box-shadow 0.3s ease";
 
         const leftSide = document.createElement("div");
         leftSide.style.fontWeight = "bold";
@@ -4090,9 +4160,11 @@ function renderRoundEndScreen(state) {
         rightSide.appendChild(scoreSpan);
         row.appendChild(leftSide);
         row.appendChild(rightSide);
-        listEl.appendChild(row);
+        rowWrap.appendChild(rankBadge);
+        rowWrap.appendChild(row);
+        listEl.appendChild(rowWrap);
 
-        rowMap.set(entry.name, { row, leftSide, deltaBadge, scoreSpan, entry });
+        rowMap.set(entry.name, { rowWrap, rankBadge, row, leftSide, deltaBadge, scoreSpan, entry });
     });
 
     setTimeout(() => {
@@ -4101,16 +4173,13 @@ function renderRoundEndScreen(state) {
             if (!item) return;
             item.deltaBadge.style.opacity = "1";
             item.scoreSpan.innerText = `${entry.new_score} pts`;
-            if (entry.went_out) {
-                item.row.style.background = "rgba(46, 204, 113, 0.2)";
-            }
         });
     }, 850);
 
     setTimeout(() => {
         const firstRects = new Map();
         rowMap.forEach((item, name) => {
-            firstRects.set(name, item.row.getBoundingClientRect().top);
+            firstRects.set(name, item.rowWrap.getBoundingClientRect().top);
         });
 
         const sorted = [...summary.standings].sort((a, b) => a.new_score - b.new_score);
@@ -4118,87 +4187,143 @@ function renderRoundEndScreen(state) {
             const item = rowMap.get(entry.name);
             if (!item) return;
             const displayName = entry.name === myName ? `${entry.name} (You)` : entry.name;
-            item.leftSide.innerText = `#${idx + 1} ${displayName}`;
-            listEl.appendChild(item.row);
+            item.rankBadge.innerText = `#${idx + 1}`;
+            item.leftSide.innerText = displayName;
+            listEl.appendChild(item.rowWrap);
         });
 
         rowMap.forEach((item, name) => {
-            const lastTop = item.row.getBoundingClientRect().top;
+            const lastTop = item.rowWrap.getBoundingClientRect().top;
             const deltaY = firstRects.get(name) - lastTop;
-            item.row.style.transition = "none";
-            item.row.style.transform = `translateY(${deltaY}px)`;
+            item.rowWrap.style.transition = "none";
+            item.rowWrap.style.transform = `translateY(${deltaY}px)`;
 
             requestAnimationFrame(() => {
-                item.row.style.transition = "transform 0.65s cubic-bezier(0.22, 1, 0.36, 1), background 0.3s ease";
-                item.row.style.transform = "translateY(0)";
+                item.rowWrap.style.transition = "transform 0.65s cubic-bezier(0.22, 1, 0.36, 1)";
+                item.rowWrap.style.transform = "translateY(0)";
             });
         });
     }, 1850);
 }
+
+let persistentRoundWinners = {};
 
 function openDetailedScoresModal() {
     const modal = document.getElementById("detailed-scores-modal");
     const container = document.getElementById("crosstable-container");
     if (!modal || !container || !lastKnownState || !lastKnownState.round_summary) return;
 
+    const modalCard = modal.querySelector(".modal-content, .modal-box, .scores-modal-card") || modal.firstElementChild;
+    if (modalCard) {
+        modalCard.style.background = "rgba(15, 20, 24, 0.96)";
+    }
+
     const summary = lastKnownState.round_summary;
     const history = summary.score_history || {};
     const sortedStandings = [...summary.standings].sort((a, b) => a.new_score - b.new_score);
-    const numRounds = summary.round_number;
+    const numRounds = Number(summary.round_number) || 0;
 
-    const explicitWinnersByRound = summary.round_winners || {};
-    const minScoreByRound = {};
-
-    for (let r = 0; r < numRounds; r++) {
-        const roundNum = r + 1;
-        if (explicitWinnersByRound[roundNum] || explicitWinnersByRound[String(roundNum)]) {
-            continue;
-        }
-        let minVal = Infinity;
-        sortedStandings.forEach((entry) => {
-            const val = (history[entry.name] || [])[r];
-            if (typeof val === "number" && Number.isFinite(val) && val <= 0) {
-                if (val < minVal) minVal = val;
-            }
-        });
-        if (Number.isFinite(minVal)) {
-            minScoreByRound[r] = minVal;
-        }
+    if (summary.round_winners && typeof summary.round_winners === "object") {
+        Object.assign(persistentRoundWinners, summary.round_winners);
+    }
+    if (summary.round_number && summary.winner) {
+        persistentRoundWinners[summary.round_number] = summary.winner;
     }
 
-    let html = `<table style="width:100%; border-collapse:collapse; text-align:center; font-size:14px; color:#fff;">
-        <thead>
-            <tr style="background:#2f3640; border-bottom:2px solid #f1c40f;">
-                <th style="padding:10px; text-align:left;">Player</th>`;
+    const winnersByRound = {
+        ...persistentRoundWinners,
+        ...(summary.round_winners || {})
+    };
+    if (numRounds && summary.winner) {
+        winnersByRound[numRounds] = summary.winner;
+    }
 
+    let headerRoundCells = "";
     for (let r = 1; r <= numRounds; r++) {
-        html += `<th style="padding:10px;">R${r}</th>`;
+        headerRoundCells += `<th style="padding:10px; text-align:center;">R${r}</th>`;
     }
-    html += `<th style="padding:10px; color:#f1c40f;">Total</th></tr></thead><tbody>`;
+
+    const roundMins = [];
+    for (let r = 0; r < numRounds; r++) {
+        const roundScores = sortedStandings
+            .map(s => (history[s.name] || [])[r])
+            .filter(v => typeof v === "number" && Number.isFinite(v));
+        roundMins.push(roundScores.length ? Math.min(...roundScores) : null);
+    }
+
+    let html = `
+        <div style="display:flex; flex-direction:column; gap:6px; width:100%; color:#fff; font-size:14px;">
+            <div style="display:flex; align-items:center; gap:12px;">
+                <div style="width:38px; flex:0 0 38px; text-align:right; font-weight:800; font-size:15px; color:rgba(248, 250, 252, 0.65);">#</div>
+                <table style="flex:1; min-width:0; border-collapse:collapse; table-layout:fixed; background:rgba(255, 255, 255, 0.08); border-bottom:2px solid #f1c40f; border-radius:8px; overflow:hidden;">
+                    <colgroup>
+                        <col style="width:45%;">
+                        ${Array.from({ length: numRounds }, () => `<col>`).join("")}
+                        <col style="width:18%;">
+                    </colgroup>
+                    <thead>
+                        <tr>
+                            <th style="padding:10px 14px; text-align:left;">Player</th>
+                            ${headerRoundCells}
+                            <th style="padding:10px 14px; text-align:right; color:#f1c40f;">Total</th>
+                        </tr>
+                    </thead>
+                </table>
+            </div>
+    `;
 
     sortedStandings.forEach((entry, idx) => {
+        const isCurrentPlayer = entry.name === myName;
         const playerHistory = history[entry.name] || [];
-        html += `<tr style="border-bottom:1px solid rgba(255,255,255,0.1);">
-            <td style="padding:10px; text-align:left; font-weight:bold;">#${idx + 1} ${entry.name}</td>`;
+        const rankColor = isCurrentPlayer ? "#f8fafc" : "rgba(248, 250, 252, 0.65)";
+        const rowBg = isCurrentPlayer ? "rgba(248, 250, 252, 0.14)" : "rgba(255, 255, 255, 0.05)";
+        const rowBorder = isCurrentPlayer ? "1px solid rgba(248, 250, 252, 0.36)" : "1px solid transparent";
+        const rowShadow = isCurrentPlayer
+            ? "inset 3px 0 0 rgba(248, 250, 252, 0.85), 0 0 12px rgba(248, 250, 252, 0.08)"
+            : "none";
+        const playerLabel = isCurrentPlayer ? `${entry.name} (You)` : entry.name;
 
+        let roundCells = "";
         for (let r = 0; r < numRounds; r++) {
             const roundNum = r + 1;
             const pts = playerHistory[r] !== undefined ? playerHistory[r] : "-";
-            const explicitWinner = explicitWinnersByRound[roundNum] ?? explicitWinnersByRound[String(roundNum)];
-            const isRoundWinner = explicitWinner
-                ? explicitWinner === entry.name
-                : (typeof pts === "number" && minScoreByRound[r] !== undefined && pts === minScoreByRound[r]);
+            const outPlayer = winnersByRound[roundNum] ?? winnersByRound[String(roundNum)];
+            const roundMin = roundMins[r];
+            const wonThisRound = outPlayer
+                ? outPlayer === entry.name
+                : (typeof pts === "number" && roundMin !== null && pts === roundMin);
 
-            const cellStyle = isRoundWinner
-                ? "padding:10px; color:#f1c40f; font-weight:800;"
-                : "padding:10px;";
+            const cellStyle = wonThisRound
+                ? "padding:10px; text-align:center; color:#f1c40f; font-weight:800;"
+                : "padding:10px; text-align:center;";
 
-            html += `<td style="${cellStyle}">${pts}</td>`;
+            roundCells += `<td style="${cellStyle}">${pts}</td>`;
         }
-        html += `<td style="padding:10px; font-weight:bold; color:#2ecc71;">${entry.new_score}</td></tr>`;
+
+        html += `
+            <div style="display:flex; align-items:center; gap:12px;">
+                <div style="width:38px; flex:0 0 38px; text-align:right; font-weight:800; font-size:16px; color:${rankColor};">#${idx + 1}</div>
+                <div style="flex:1; min-width:0; background:${rowBg}; border:${rowBorder}; box-shadow:${rowShadow}; border-radius:8px; overflow:hidden;">
+                    <table style="width:100%; border-collapse:collapse; table-layout:fixed; background:transparent;">
+                        <colgroup>
+                            <col style="width:45%;">
+                            ${Array.from({ length: numRounds }, () => `<col>`).join("")}
+                            <col style="width:18%;">
+                        </colgroup>
+                        <tbody>
+                            <tr>
+                                <td style="padding:10px 14px; text-align:left; font-weight:bold;">${playerLabel}</td>
+                                ${roundCells}
+                                <td style="padding:10px 14px; text-align:right; font-weight:bold; color:#2ecc71;">${entry.new_score}</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        `;
     });
 
-    html += `</tbody></table>`;
+    html += `</div>`;
     container.innerHTML = html;
     modal.style.display = "flex";
 }
@@ -4232,11 +4357,147 @@ window.addEventListener("beforeunload", () => {
     }
 });
 window.addEventListener("resize", () => {
-    const handEl = document.getElementById("my-hand");
-    if (handEl) fitHandRowToContainer(handEl);
+    if (lastKnownState) {
+        requestHandResize("viewport", { force: false, allowSpacingUpdate: false });
+    }
 });
 
-function renderGame(state) {
+function handleGameState(incoming, options = {}) {
+    if (!incoming || typeof incoming !== "object") return null;
+
+    const {
+        force = false,
+        source = "ws",
+        rejectIfUnknownPlayer = false
+    } = options;
+
+    if (incoming.type === "NEW_LOBBY_READY") {
+        return lastKnownState;
+    }
+
+    if (incoming.type === "ERROR") {
+        if (typeof playSoftErrorTap === "function") playSoftErrorTap();
+        isTablePlayActive = false;
+        selectedIndices.clear();
+        if (lastKnownState) {
+            renderGame(lastKnownState);
+        }
+        return lastKnownState;
+    }
+
+    const nextState = incoming.state && typeof incoming.state === "object"
+        ? incoming.state
+        : incoming;
+
+    if (!nextState || !nextState.players || typeof nextState.players !== "object") {
+        return lastKnownState;
+    }
+
+    if (rejectIfUnknownPlayer && myName && !nextState.players[myName]) {
+        return lastKnownState;
+    }
+
+    const stateSeq =
+        nextState.state_seq ??
+        nextState.seq ??
+        incoming.seq ??
+        null;
+
+    if (!force && stateSeq !== null && lastHandledStateSeq === stateSeq) {
+        return lastKnownState;
+    }
+    if (stateSeq !== null) {
+        lastHandledStateSeq = stateSeq;
+    }
+
+    // Reset stale client hand groups before a fresh deal renders
+    const incomingDealSeq = nextState.deal_seq ?? nextState.deal_minigame?.seq ?? null;
+    const isFreshDealTransition =
+        nextState.status === "ROUND_COUNTDOWN" ||
+        (
+            incomingDealSeq !== null &&
+            incomingDealSeq !== activeDealSeq &&
+            (nextState.status === "DEALING" || nextState.status === "MINIGAME")
+        );
+
+    if (isFreshDealTransition) {
+        handGroups = [];
+        cardInstanceKeys = [];
+        previousHandSnapshot = null;
+        selectedIndices.clear();
+        window._pendingReorderHand = null;
+        window._pendingReorderUntil = 0;
+        resetDiscardPilePreview();
+    }
+
+    if (incomingDealSeq !== null && (nextState.status === "DEALING" || nextState.status === "MINIGAME" || activeDealSeq === null)) {
+        activeDealSeq = incomingDealSeq;
+    }
+
+    // Preserve local optimistic hand reorder while server catches up
+    if (
+        window._pendingReorderHand &&
+        Date.now() < (window._pendingReorderUntil || 0) &&
+        nextState.players[myName]?.hand &&
+        nextState.players[myName].hand.length === window._pendingReorderHand.length
+    ) {
+        const serverHand = nextState.players[myName].hand;
+        const pendingHand = window._pendingReorderHand;
+        const matches = serverHand.every(
+            (c, idx) => c.value === pendingHand[idx].value && c.suit === pendingHand[idx].suit
+        );
+        if (matches) {
+            window._pendingReorderHand = null;
+            window._pendingReorderUntil = 0;
+        } else {
+            nextState.players[myName].hand = pendingHand.map(c => ({ value: c.value, suit: c.suit }));
+        }
+    }
+
+    // Exit inline laydown mode once server confirms laydown
+    if (isLaydownActive && nextState.players[myName]?.has_laid_down) {
+        isLaydownActive = false;
+        assignedHandIndices = {};
+        selectedIndices.clear();
+        if (typeof clearNewCardHighlights === "function") {
+            clearNewCardHighlights();
+        }
+    }
+
+    if (nextState.round_contracts && typeof nextState.round_contracts === "object") {
+        roundContractStructure = nextState.round_contracts;
+    }
+    window.currentGameRound = nextState.current_round || 1;
+
+    if (
+        nextState.status === "WAITING" ||
+        nextState.status === "SPINNING" ||
+        nextState.status === "ROUND_COUNTDOWN"
+    ) {
+        lastHandledStateSeq = null;
+    }
+
+    if (typeof updateNewCardHighlights === "function") {
+        updateNewCardHighlights(nextState);
+    }
+
+    if (source !== "local_render") {
+        const isDealOrRoundReset = Boolean(
+            isFreshDealTransition ||
+            nextState.status === "DEALING" ||
+            nextState.status === "MINIGAME"
+        );
+        const resizeReason = isDealOrRoundReset
+            ? "deal"
+            : (nextState.recent_event?.kind === "BOUGHT" ? "buy" : undefined);
+        renderGame(nextState, resizeReason ? { resizeHand: true, resizeReason } : {});
+    } else {
+        lastKnownState = nextState;
+    }
+    return lastKnownState;
+}
+
+function renderGame(state, options = {}) {
     lastKnownState = state;
     if (
         window._pendingReorderHand &&
@@ -4350,39 +4611,69 @@ function renderGame(state) {
         function buildLobbyRow(name, idx, showSeatNumbers) {
             const pData = (state.players && state.players[name]) ? state.players[name] : {};
             const isBot = Boolean(pData.is_bot);
+            const isCurrentPlayer = name === myName;
+
+            const rowWrap = document.createElement("div");
+            rowWrap.className = "lobby-rank-row";
+            rowWrap.dataset.playerName = name;
+            rowWrap.style.display = "flex";
+            rowWrap.style.alignItems = "center";
+            rowWrap.style.gap = "12px";
+            rowWrap.style.transition = "transform 0.65s cubic-bezier(0.22, 1, 0.36, 1)";
+
+            const rankBadge = document.createElement("div");
+            rankBadge.className = "lobby-rank-badge";
+            rankBadge.style.width = "38px";
+            rankBadge.style.flex = "0 0 38px";
+            rankBadge.style.textAlign = "right";
+            rankBadge.style.fontWeight = "800";
+            rankBadge.style.fontSize = "16px";
+            rankBadge.style.color = isCurrentPlayer ? "#f8fafc" : "rgba(248, 250, 252, 0.65)";
+            rankBadge.style.display = showSeatNumbers ? "block" : "none";
+            rankBadge.innerText = `#${idx + 1}`;
+
             const item = document.createElement("div");
+            item.className = "lobby-row-item";
             item.dataset.playerName = name;
-            item.style.background = (idx === 0 && showSeatNumbers) ? "rgba(241, 196, 15, 0.16)" : "rgba(255,255,255,0.1)";
-            item.style.border = (idx === 0 && showSeatNumbers) ? "1px solid rgba(241, 196, 15, 0.55)" : "1px solid transparent";
+            item.style.flex = "1 1 auto";
+            item.style.minWidth = "0";
+            item.style.background = isCurrentPlayer ? "rgba(248, 250, 252, 0.14)" : "rgba(255,255,255,0.1)";
+            item.style.border = isCurrentPlayer ? "1px solid rgba(248, 250, 252, 0.36)" : "1px solid transparent";
+            item.style.boxShadow = isCurrentPlayer ? "inset 3px 0 0 rgba(248, 250, 252, 0.85), 0 0 12px rgba(248, 250, 252, 0.08)" : "none";
             item.style.padding = "10px 15px";
             item.style.borderRadius = "6px";
             item.style.display = "flex";
             item.style.justifyContent = "space-between";
             item.style.alignItems = "center";
+            item.style.gap = "12px";
             item.style.fontSize = "16px";
-            item.style.transition = "transform 0.65s cubic-bezier(0.22, 1, 0.36, 1), background 0.35s ease, border-color 0.35s ease";
+            item.style.transition = "transform 0.65s cubic-bezier(0.22, 1, 0.36, 1), background 0.35s ease, border-color 0.35s ease, box-shadow 0.35s ease";
 
             const nameSpan = document.createElement("span");
-            const prefix = showSeatNumbers ? `#${idx + 1} ` : "";
-            const baseLabel = name === myName ? `${name} (You)` : name;
-            nameSpan.innerText = prefix + baseLabel + (isBot ? " 🤖" : "");
-            if (idx === 0 && showSeatNumbers) {
-                nameSpan.style.color = "#f1c40f";
-                nameSpan.style.fontWeight = "bold";
-            } else {
-                nameSpan.style.color = isBot ? "#d0ece2" : "#fff";
-                nameSpan.style.fontWeight = "normal";
-            }
+            const baseLabel = isCurrentPlayer ? `${name} (You)` : name;
+            nameSpan.innerText = baseLabel + (isBot ? " 🤖" : "");
+            nameSpan.style.flex = "1 1 auto";
+            nameSpan.style.minWidth = "0";
+            nameSpan.style.textAlign = "left";
+            nameSpan.style.whiteSpace = "nowrap";
+            nameSpan.style.overflow = "hidden";
+            nameSpan.style.textOverflow = "ellipsis";
+            nameSpan.style.color = isCurrentPlayer ? "#f8fafc" : (isBot ? "#d0ece2" : "#fff");
+            nameSpan.style.fontWeight = isCurrentPlayer ? "700" : "normal";
 
             const isReadyNow = Boolean(pData.is_ready) || (state.status && state.status !== "WAITING");
             const statusSpan = document.createElement("span");
             statusSpan.innerText = isReadyNow ? "✓ Ready" : "Waiting...";
+            statusSpan.style.flex = "0 0 auto";
+            statusSpan.style.whiteSpace = "nowrap";
             statusSpan.style.color = isReadyNow ? "#2ecc71" : "#e74c3c";
             statusSpan.style.fontWeight = "bold";
 
             item.appendChild(nameSpan);
             item.appendChild(statusSpan);
-            return item;
+            rowWrap.appendChild(rankBadge);
+            rowWrap.appendChild(item);
+            return rowWrap;
         }
 
         function renderLobbyRows(orderList, showSeatNumbers) {
@@ -4447,25 +4738,37 @@ function renderGame(state) {
             const orderedRows = [];
             targetOrder.forEach((name, idx) => {
                 const row = pregameAnim.rowElements.get(name) || buildLobbyRow(name, idx, true);
-                const nameSpan = row.firstElementChild;
-                const statusSpan = row.lastElementChild;
+                const pData = (state.players && state.players[name]) ? state.players[name] : {};
+                const isBot = Boolean(pData.is_bot);
+                const isCurrentPlayer = name === myName;
+
+                const rankBadge = row.querySelector(".lobby-rank-badge") || row.firstElementChild;
+                const item = row.querySelector(".lobby-row-item") || row.lastElementChild;
+                const nameSpan = item ? item.firstElementChild : null;
+                const statusSpan = item ? item.lastElementChild : null;
+
+                if (rankBadge) {
+                    rankBadge.style.display = "block";
+                    rankBadge.innerText = `#${idx + 1}`;
+                    rankBadge.style.color = isCurrentPlayer ? "#f8fafc" : "rgba(248, 250, 252, 0.65)";
+                }
                 if (nameSpan) {
-                    const displayName = name === myName ? `${name} (You)` : name;
-                    nameSpan.innerText = `#${idx + 1} ${displayName}`;
-                    if (idx === 0) {
-                        nameSpan.style.color = "#f1c40f";
-                        nameSpan.style.fontWeight = "bold";
-                    } else {
-                        nameSpan.style.color = "#fff";
-                        nameSpan.style.fontWeight = "normal";
-                    }
+                    const displayName = isCurrentPlayer ? `${name} (You)` : name;
+                    nameSpan.innerText = displayName + (isBot ? " 🤖" : "");
+                    nameSpan.style.color = isCurrentPlayer ? "#f8fafc" : (isBot ? "#d0ece2" : "#fff");
+                    nameSpan.style.fontWeight = isCurrentPlayer ? "700" : "normal";
                 }
                 if (statusSpan) {
                     statusSpan.innerText = "✓ Ready";
                     statusSpan.style.color = "#2ecc71";
                 }
-                row.style.background = idx === 0 ? "rgba(241, 196, 15, 0.16)" : "rgba(255,255,255,0.1)";
-                row.style.border = idx === 0 ? "1px solid rgba(241, 196, 15, 0.55)" : "1px solid transparent";
+                if (item) {
+                    item.style.background = isCurrentPlayer ? "rgba(248, 250, 252, 0.14)" : "rgba(255,255,255,0.1)";
+                    item.style.border = isCurrentPlayer ? "1px solid rgba(248, 250, 252, 0.36)" : "1px solid transparent";
+                    item.style.boxShadow = isCurrentPlayer
+                        ? "inset 3px 0 0 rgba(248, 250, 252, 0.85), 0 0 12px rgba(248, 250, 252, 0.08)"
+                        : "none";
+                }
                 orderedRows.push(row);
             });
 
@@ -4522,11 +4825,13 @@ function renderGame(state) {
             wheelContainer.style.display = "none";
             countdownDisplay.style.display = "none";
             readyBtn.style.display = "block";
-            const cardsPicker = document.getElementById("lobby-cards-picker");
-            if (cardsPicker) cardsPicker.style.display = "block";
+            
             subtitle.innerText = "Game will begin when all players are Ready!";
             renderLobbyRows(pregameAnim.currentOrder, false);
-
+            const cardsPicker = document.getElementById("lobby-cards-picker");
+            if (cardsPicker) cardsPicker.style.display = "block";
+            const lobbyMuteBtn = document.getElementById("lobby-mute-toggle-btn");
+            if (lobbyMuteBtn) lobbyMuteBtn.style.display = "";
             if (amIReady) {
                 readyBtn.innerText = "Not Ready (Click to Cancel)";
                 readyBtn.style.background = "#e67e22";
@@ -4541,6 +4846,9 @@ function renderGame(state) {
             countdownDisplay.style.display = "none";
             const cardsPicker = document.getElementById("lobby-cards-picker");
             if (cardsPicker) cardsPicker.style.display = "none";
+            const lobbyMuteBtn = document.getElementById("lobby-mute-toggle-btn");
+            if (lobbyMuteBtn) lobbyMuteBtn.style.display = "none";
+
             if (subtitle) {
                 subtitle.innerText = "All players ready! Determining turn order...";
             }
@@ -4636,6 +4944,8 @@ function renderGame(state) {
             readyBtn.style.display = "none";
             const cardsPicker = document.getElementById("lobby-cards-picker");
             if (cardsPicker) cardsPicker.style.display = "none";
+            const lobbyMuteBtn = document.getElementById("lobby-mute-toggle-btn");
+            if (lobbyMuteBtn) lobbyMuteBtn.style.display = "none";
 
             const spinningNameEl = document.getElementById("spinning-name");
             const spinStillRunning = pregameAnim.spinEndsAtMs && Date.now() < pregameAnim.spinEndsAtMs && !pregameAnim.starterAnnounced;
@@ -4685,13 +4995,17 @@ function renderGame(state) {
             dealStepIndex = 0;
             isDealSequenceRunning = false;
             revealedDealSeq = null;
+            resetDiscardPilePreview();
             document.querySelectorAll(".deal-preview-card, .deal-preview-fan").forEach(el => el.remove());
 
-            const nextRoundNum = state.current_round
-                ? Number(state.current_round)
-                : ((state.round_summary && state.round_summary.round_number)
-                    ? state.round_summary.round_number + 1
-                    : 1);
+            const finishedRoundNum = Number(
+                state.round_summary?.round_number ??
+                state.round_number ??
+                0
+            );
+            const nextRoundNum = finishedRoundNum > 0
+                ? finishedRoundNum + 1
+                : Number(state.current_round || 1);
 
             const roundCountdownKey = `ROUND_${nextRoundNum}`;
             if (prevCountdownKeyForSound !== roundCountdownKey) {
@@ -4701,6 +5015,8 @@ function renderGame(state) {
             }
             const cardsPicker = document.getElementById("lobby-cards-picker");
             if (cardsPicker) cardsPicker.style.display = "none";
+            const lobbyMuteBtn = document.getElementById("lobby-mute-toggle-btn");
+            if (lobbyMuteBtn) lobbyMuteBtn.style.display = "none";
             isSpinningActive = false;
             wheelContainer.style.display = "none";
             readyBtn.style.display = "none";
@@ -4763,7 +5079,8 @@ function renderGame(state) {
     const totalTargetCards = Number(dealMinigame.target_cards) || (cardsPerPlayer * playerCount);
     const totalDeckCards = Number(dealMinigame.total_deck_cards) || Math.max(totalTargetCards + 10, 108);
 
-    const cleanDealEvt = dealMinigame.clean_deal_event;
+    const dealMinigameState = state?.deal_minigame || {};
+    const cleanDealEvt = dealMinigameState.clean_deal_event;
     if (cleanDealEvt && cleanDealEvt.seq && window.__lastCleanDealSeq !== cleanDealEvt.seq) {
         window.__lastCleanDealSeq = cleanDealEvt.seq;
         if (typeof triggerCleanDealBroadcastVisual === "function") {
@@ -4962,6 +5279,7 @@ function renderGame(state) {
     }
 
     if (!isPreDeal && state.status === "PLAYING") {
+        document.querySelectorAll(".out-stamp.stamp-clean-deal, .clean-deal-deck-flyer").forEach((el) => el.remove());
         const dealCompletionKey = `round-${window.currentGameRound}-seq-${state.deal_seq ?? dealMinigame.seq ?? 0}-${state.dealer ?? ""}`;
         if (lastAnimatedDealKey !== dealCompletionKey) {
             lastAnimatedDealKey = dealCompletionKey;
@@ -5334,8 +5652,14 @@ function renderGame(state) {
     controlsContainer.innerHTML = "";
     controlsContainer.style.position = "relative";
     controlsContainer.style.zIndex = "120";
+    controlsContainer.style.display = "flex";
+    controlsContainer.style.flexDirection = "row";
+    controlsContainer.style.flexWrap = "nowrap";
+    controlsContainer.style.alignItems = "center";
+    controlsContainer.style.justifyContent = "center";
+    controlsContainer.style.minHeight = "44px";
+    controlsContainer.style.maxWidth = "100%";
     controlsContainer.style.gap = "10px";
-    controlsContainer.style.flexWrap = "wrap";
     controlsContainer.style.overflow = "visible";
 
     const playerZone = controlsContainer.closest(".player-zone");
@@ -5371,34 +5695,6 @@ function renderGame(state) {
     }
 
     if (isPreDeal || isDealSequenceRunning) {
-        if (turnBanner && isPreDeal) turnBanner.style.display = "none";
-        if (deckPileWrapper && isPreDeal) {
-            if (deckPileWrapper !== activeGameBoard) {
-                deckPileWrapper.style.display = "none";
-            } else if (deckCardEl) {
-                deckCardEl.style.display = "none";
-            }
-        }
-        if (discardContainer && isPreDeal) discardContainer.style.display = "none";
-
-        const inlineContainer = document.getElementById("inline-laydown-container");
-        const meldsBoard = document.getElementById("melds-board");
-        const myMeldsBoard = document.getElementById("my-melds-board");
-        if (inlineContainer) inlineContainer.style.display = "none";
-        if (meldsBoard) meldsBoard.style.display = "none";
-        if (myMeldsBoard) myMeldsBoard.style.display = "none";
-
-        if (handContainer) {
-            handContainer.classList.remove("deal-hidden");
-            syncDealCardBacks(myName, liveDealtCountsByPlayer.get(myName) ?? 0, cardsPerPlayer);
-        }
-
-        return;
-    } else if (handContainer) {
-        handContainer.classList.remove("deal-hidden");
-    }
-
-    if (isPreDeal || isDealVisualPhase) {
         if (turnBanner && isPreDeal) turnBanner.style.display = "none";
         if (deckPileWrapper && isPreDeal) {
             if (deckPileWrapper !== activeGameBoard) {
@@ -5511,7 +5807,7 @@ function renderGame(state) {
         if (!activePlayerData.has_drawn) {
             statusText = `${activePlayerName} is drawing a card...`;
         } else {
-            statusText = `${activePlayerName} is deciding their move / laying down...`;
+            statusText = `${activePlayerName} is deciding their move...`;
         }
 
         const waitingEl = document.createElement("div");
@@ -5522,538 +5818,589 @@ function renderGame(state) {
         controlsContainer.appendChild(waitingEl);
     }
 
-    handContainer.innerHTML = "";
-    visibleGroupsWithOrigIdx = [];
+    const normalizedGroupKey = JSON.stringify(handGroups);
+    const newCountsKey = Array.from(newCardCounts.entries())
+        .sort((a, b) => a[0].localeCompare(b[0]))
+        .map(([k, v]) => `${k}:${v}`);
 
-    handContainer.ondragover = (e) => {
-        if (activeDraggedGroupIdx === null) return;
-        e.preventDefault();
-        if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
-        updateGroupReorderShiftPreview(handContainer, e.clientX, activeDraggedGroupIdx);
-    };
+    const handRenderKey = JSON.stringify({
+        groups: handGroups,
+        hand: (myData.hand || []).map(c => `${c.value}|${c.suit}`),
+        selected: Array.from(selectedIndices).sort((a, b) => a - b),
+        assigned: isLaydownActive ? assignedHandIndices : null,
+        isLaydownActive,
+        newIdx: Array.from(newCardIndices).sort((a, b) => a - b),
+        newCounts: newCountsKey,
+        round: window.currentGameRound,
+        laidDown: Boolean(myData.has_laid_down),
+    });
 
-    handContainer.ondragleave = (e) => {
-        if (activeDraggedGroupIdx === null) return;
-        if (!e.relatedTarget || !handContainer.contains(e.relatedTarget)) {
-            clearGroupReorderIndicators(handContainer);
-        }
-    };
+    const prevGroupKey = handContainer.dataset.lastHandGroupsKey || "";
+    const groupsChanged = prevGroupKey !== normalizedGroupKey;
+    const shouldRebuildHand = handContainer.dataset.lastRenderKey !== handRenderKey;
 
-    handContainer.ondrop = (e) => {
-        if (activeDraggedGroupIdx === null) return;
-        e.preventDefault();
-        e.stopPropagation();
+    if (shouldRebuildHand) {
+        handContainer.dataset.lastRenderKey = handRenderKey;
+        handContainer.dataset.lastHandGroupsKey = normalizedGroupKey;
+        handContainer.innerHTML = "";
+        visibleGroupsWithOrigIdx = [];
 
-        const fromIdx = activeDraggedGroupIdx;
-        const dropSlot = getGroupDropSlot(handContainer, e.clientX, fromIdx);
+        handContainer.ondragover = (e) => {
+            if (activeDraggedGroupIdx === null) return;
+            e.preventDefault();
+            if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+            updateGroupReorderShiftPreview(handContainer, e.clientX, activeDraggedGroupIdx);
+        };
 
-        clearGroupReorderIndicators(handContainer);
-        activeDraggedGroupIdx = null;
-        document.querySelectorAll(".hand-group-cluster.dragging-group, .hand-group-cluster.drag-over").forEach(el => {
-            el.classList.remove("dragging-group");
-            el.classList.remove("drag-over");
-        });
-
-        reorderHandGroupsAtSlot(fromIdx, dropSlot);
-    };
-
-    let assignedIndicesValues = Object.values(assignedHandIndices);
-    const remainingNewCounts = new Map(newCardCounts);
-
-    let visibleGroups = [];
-    let indexToInstanceKey = new Map();
-    let instanceKeyToIndex = new Map();
-
-    if (myData && myData.hand) {
-        syncHandGroupsWithHand(myData.hand);
-        myData.hand.forEach((c, index) => {
-            const instKey = cardInstanceKeys[index] || cardKey(c);
-            indexToInstanceKey.set(index, instKey);
-            instanceKeyToIndex.set(instKey, index);
-        });
-
-        function buildCardElementForIndex(index) {
-            const c = myData.hand[index];
-            if (!c) return null;
-            const instKey = indexToInstanceKey.get(index) || cardKey(c);
-
-            const isRed = (c.suit === "♥" || c.suit === "♦" || c.suit === "♡" || c.suit === "♢");
-            const isWild = isWildCard(c);
-
-            let isNewCard = false;
-            if (newCardIndices.size > 0) {
-                isNewCard = newCardIndices.has(index);
-            } else {
-                const k = cardKey(c);
-                const leftToMark = remainingNewCounts.get(k) || 0;
-                isNewCard = leftToMark > 0;
-                if (isNewCard) {
-                    remainingNewCounts.set(k, leftToMark - 1);
-                }
+        handContainer.ondragleave = (e) => {
+            if (activeDraggedGroupIdx === null) return;
+            if (!e.relatedTarget || !handContainer.contains(e.relatedTarget)) {
+                clearGroupReorderIndicators(handContainer);
             }
+        };
 
-            const cardEl = document.createElement("div");
-            cardEl.className = `playing-card ${isRed ? 'red' : ''} ${isWild ? 'wild' : ''} ${isJokerCard(c) ? 'joker-card' : ''} ${selectedIndices.has(index) ? 'selected' : ''} ${isNewCard ? 'new-draw' : ''}`;
-            cardEl.innerHTML = buildPlayingCardInnerHTML(c, isNewCard);
+        handContainer.ondrop = (e) => {
+            if (activeDraggedGroupIdx === null) return;
+            e.preventDefault();
+            e.stopPropagation();
 
-            cardEl.draggable = true;
-            cardEl.dataset.cardKey = instKey;
-            cardEl.ondragstart = (e) => {
-                activeDraggedCardKey = instKey;
-                activeDraggedFromIndex = index;
-                draggingHandCardKey = instKey;
-                reorderInsertIndex = null;
-                lastHandDragClientX = e.clientX || null;
+            const fromIdx = activeDraggedGroupIdx;
+            const dropSlot = getGroupDropSlot(handContainer, e.clientX, fromIdx);
 
-                createFloatingCardGhost(cardEl, e.clientX, e.clientY);
+            clearGroupReorderIndicators(handContainer);
+            activeDraggedGroupIdx = null;
+            document.querySelectorAll(".hand-group-cluster.dragging-group, .hand-group-cluster.drag-over").forEach(el => {
+                el.classList.remove("dragging-group");
+                el.classList.remove("drag-over");
+            });
 
-                if (e.dataTransfer) {
-                    e.dataTransfer.effectAllowed = "move";
-                    e.dataTransfer.setData("text/plain", instKey);
-                    e.dataTransfer.setData("application/x-rummy-card-key", instKey);
-                    if (typeof e.dataTransfer.setDragImage === "function") {
-                        const emptyCanvas = document.createElement("canvas");
-                        emptyCanvas.width = 1;
-                        emptyCanvas.height = 1;
-                        e.dataTransfer.setDragImage(emptyCanvas, 0, 0);
+            reorderHandGroupsAtSlot(fromIdx, dropSlot);
+        };
+
+        let assignedIndicesValues = Object.values(assignedHandIndices);
+        const remainingNewCounts = new Map(newCardCounts);
+
+        let visibleGroups = [];
+        let indexToInstanceKey = new Map();
+        let instanceKeyToIndex = new Map();
+
+        if (myData && myData.hand) {
+            syncHandGroupsWithHand(myData.hand);
+            myData.hand.forEach((c, index) => {
+                const instKey = cardInstanceKeys[index] || cardKey(c);
+                indexToInstanceKey.set(index, instKey);
+                instanceKeyToIndex.set(instKey, index);
+            });
+
+            function buildCardElementForIndex(index) {
+                const c = myData.hand[index];
+                if (!c) return null;
+                const instKey = indexToInstanceKey.get(index) || cardKey(c);
+
+                const isRed = (c.suit === "♥" || c.suit === "♦" || c.suit === "♡" || c.suit === "♢");
+                const isWild = isWildCard(c);
+
+                let isNewCard = false;
+                if (newCardIndices.size > 0) {
+                    isNewCard = newCardIndices.has(index);
+                } else {
+                    const k = cardKey(c);
+                    const leftToMark = remainingNewCounts.get(k) || 0;
+                    isNewCard = leftToMark > 0;
+                    if (isNewCard) {
+                        remainingNewCounts.set(k, leftToMark - 1);
                     }
                 }
 
-                requestAnimationFrame(() => {
-                    cardEl.style.opacity = "0.35";
-                });
-            };
+                const cardEl = document.createElement("div");
+                cardEl.className = `playing-card ${isRed ? 'red' : ''} ${isWild ? 'wild' : ''} ${isJokerCard(c) ? 'joker-card' : ''} ${selectedIndices.has(index) ? 'selected' : ''} ${isNewCard ? 'new-draw' : ''}`;
+                cardEl.innerHTML = buildPlayingCardInnerHTML(c, isNewCard);
 
-            cardEl.ondragend = () => {
-                cardEl.style.opacity = "";
-                activeDraggedCardKey = null;
-                activeDraggedFromIndex = null;
-                activeDraggedGroupIdx = null;
-                draggingHandCardKey = null;
-                reorderInsertIndex = null;
-                lastHandDragClientX = null;
-                removeFloatingCardGhost();
-                removeFloatingGroupGhost();
-                document.querySelectorAll(".playing-card").forEach((el) => {
-                    el.classList.remove("is-dragging-reorder", "dragging-hidden-slot", "shift-left", "shift-right");
-                    el.style.width = "";
-                    el.style.minWidth = "";
-                    el.style.marginLeft = "";
-                    el.style.marginRight = "";
-                    el.style.paddingLeft = "";
-                    el.style.paddingRight = "";
-                    el.style.borderWidth = "";
-                    el.style.opacity = "";
-                    el.style.transform = "";
-                    el.style.overflow = "";
-                    el.style.pointerEvents = "";
-                });
-                document.querySelectorAll(".hand-group-cards-row").forEach(row => clearReorderIndicators(row));
-                document.querySelectorAll(".hand-insert-marker").forEach(marker => marker.remove());
-                document.querySelectorAll(".hand-group-cluster.drag-over, .hand-new-group-zone.drag-over, #discard-pile.discard-drop-hover").forEach(el => {
-                    el.classList.remove("drag-over");
-                    el.classList.remove("discard-drop-hover");
-                });
-            };
-            cardEl.ondragover = (e) => {
-                if (activeDraggedGroupIdx !== null) return;
-                const key = draggingHandCardKey || activeDraggedCardKey;
-                if (!key) return;
-                e.preventDefault();
-                e.stopPropagation();
-                if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
-                const parentRow = cardEl.closest(".hand-group-cards-row");
-                if (parentRow) {
-                    updateReorderShiftPreview(parentRow, e.clientX, key);
-                }
-            };
+                cardEl.draggable = true;
+                cardEl.dataset.cardKey = instKey;
+                cardEl.ondragstart = (e) => {
+                    activeDraggedCardKey = instKey;
+                    activeDraggedFromIndex = index;
+                    draggingHandCardKey = instKey;
+                    reorderInsertIndex = null;
+                    lastHandDragClientX = e.clientX || null;
 
-            cardEl.ondrop = (e) => {
-                if (activeDraggedGroupIdx !== null) return;
-                const parentRow = cardEl.closest(".hand-group-cards-row");
-                const key = draggingHandCardKey || activeDraggedCardKey;
-                if (parentRow && key) {
+                    createFloatingCardGhost(cardEl, e.clientX, e.clientY);
+
+                    if (e.dataTransfer) {
+                        e.dataTransfer.effectAllowed = "move";
+                        e.dataTransfer.setData("text/plain", instKey);
+                        e.dataTransfer.setData("application/x-rummy-card-key", instKey);
+                        if (typeof e.dataTransfer.setDragImage === "function") {
+                            const emptyCanvas = document.createElement("canvas");
+                            emptyCanvas.width = 1;
+                            emptyCanvas.height = 1;
+                            e.dataTransfer.setDragImage(emptyCanvas, 0, 0);
+                        }
+                    }
+
+                    requestAnimationFrame(() => {
+                        cardEl.style.opacity = "0.35";
+                    });
+                };
+
+                cardEl.ondragend = () => {
+                    cardEl.style.opacity = "";
+                    activeDraggedCardKey = null;
+                    activeDraggedFromIndex = null;
+                    activeDraggedGroupIdx = null;
+                    draggingHandCardKey = null;
+                    reorderInsertIndex = null;
+                    lastHandDragClientX = null;
+                    removeFloatingCardGhost();
+                    removeFloatingGroupGhost();
+                    document.querySelectorAll(".playing-card").forEach((el) => {
+                        el.classList.remove("is-dragging-reorder", "dragging-hidden-slot", "shift-left", "shift-right");
+                        el.style.width = "";
+                        el.style.minWidth = "";
+                        el.style.marginLeft = "";
+                        el.style.marginRight = "";
+                        el.style.paddingLeft = "";
+                        el.style.paddingRight = "";
+                        el.style.borderWidth = "";
+                        el.style.opacity = "";
+                        el.style.transform = "";
+                        el.style.overflow = "";
+                        el.style.pointerEvents = "";
+                    });
+                    document.querySelectorAll(".hand-group-cards-row").forEach(row => clearReorderIndicators(row));
+                    document.querySelectorAll(".hand-insert-marker").forEach(marker => marker.remove());
+                    document.querySelectorAll(".hand-group-cluster.drag-over, .hand-new-group-zone.drag-over, #discard-pile.discard-drop-hover").forEach(el => {
+                        el.classList.remove("drag-over");
+                        el.classList.remove("discard-drop-hover");
+                    });
+                };
+
+                cardEl.ondragover = (e) => {
+                    if (activeDraggedGroupIdx !== null) return;
+                    const key = draggingHandCardKey || activeDraggedCardKey;
+                    if (!key) return;
                     e.preventDefault();
                     e.stopPropagation();
-                    if (typeof e.clientX === "number" && Number.isFinite(e.clientX) && e.clientX !== 0) {
-                        lastHandDragClientX = e.clientX;
+                    if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+                    const parentRow = cardEl.closest(".hand-group-cards-row");
+                    if (parentRow) {
+                        updateReorderShiftPreview(parentRow, e.clientX, key);
                     }
-                    if (typeof parentRow.ondrop === "function") {
-                        parentRow.ondrop(e);
+                };
+
+                cardEl.ondrop = (e) => {
+                    if (activeDraggedGroupIdx !== null) return;
+                    const parentRow = cardEl.closest(".hand-group-cards-row");
+                    const key = draggingHandCardKey || activeDraggedCardKey;
+                    if (parentRow && key) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        if (typeof e.clientX === "number" && Number.isFinite(e.clientX) && e.clientX !== 0) {
+                            lastHandDragClientX = e.clientX;
+                        }
+                        if (typeof parentRow.ondrop === "function") {
+                            parentRow.ondrop(e);
+                        }
+                        return;
                     }
-                    return;
-                }
-                e.preventDefault();
-                e.stopPropagation();
-                activeDraggedCardKey = null;
-                activeDraggedFromIndex = null;
-            };
-                
-            cardEl.onclick = () => {
-                toggleCardSelection(cardEl, index);
-            };
+                    e.preventDefault();
+                    e.stopPropagation();
+                    activeDraggedCardKey = null;
+                    activeDraggedFromIndex = null;
+                };
 
-            return cardEl;
-        }
+                cardEl.onclick = () => {
+                    toggleCardSelection(cardEl, index);
+                };
 
-        visibleGroupsWithOrigIdx = handGroups
-            .map((g, origIdx) => ({
-                origIdx,
-                indices: g
-                    .map(k => instanceKeyToIndex.get(k))
-                    .filter(idx => idx !== undefined && !(isLaydownActive && assignedIndicesValues.includes(idx)))
-            }))
-            .filter(entry => entry.indices.length > 0);
+                return cardEl;
+            }
 
-        visibleGroups = visibleGroupsWithOrigIdx.map(entry => entry.indices);
+            visibleGroupsWithOrigIdx = handGroups
+                .map((g, origIdx) => ({
+                    origIdx,
+                    indices: g
+                        .map(k => instanceKeyToIndex.get(k))
+                        .filter(idx => idx !== undefined && !(isLaydownActive && assignedIndicesValues.includes(idx)))
+                }))
+                .filter(entry => entry.indices.length > 0);
 
-        visibleGroupsWithOrigIdx.forEach(({ origIdx: gIdx, indices: groupIndices }) => {
-            const clusterEl = document.createElement("div");
-            clusterEl.className = "hand-group-cluster";
-            clusterEl.dataset.groupIdx = String(gIdx);
+            visibleGroups = visibleGroupsWithOrigIdx.map(entry => entry.indices);
 
-            const dragHandle = document.createElement("div");
-            dragHandle.className = "hand-group-drag-handle";
-            dragHandle.draggable = true;
-            dragHandle.innerText = "⋮⋮";
-            dragHandle.title = "Drag to reorder this group";
+            visibleGroupsWithOrigIdx.forEach(({ origIdx: gIdx, indices: groupIndices }) => {
+                const clusterEl = document.createElement("div");
+                clusterEl.className = "hand-group-cluster";
+                clusterEl.dataset.groupIdx = String(gIdx);
 
-            dragHandle.ondragstart = (e) => {
-                e.stopPropagation();
-                activeDraggedGroupIdx = gIdx;
-                activeDraggedCardKey = null;
-                activeDraggedFromIndex = null;
-                draggingHandCardKey = null;
-                clusterEl.classList.add("dragging-group");
-                createFloatingGroupGhost(clusterEl, e.clientX, e.clientY);
-                if (e.dataTransfer) {
-                    e.dataTransfer.effectAllowed = "move";
-                    e.dataTransfer.setData("application/x-rummy-group-idx", String(gIdx));
-                    e.dataTransfer.setData("text/plain", `group:${gIdx}`);
-                    if (typeof e.dataTransfer.setDragImage === "function") {
-                        const emptyCanvas = document.createElement("canvas");
-                        emptyCanvas.width = 1;
-                        emptyCanvas.height = 1;
-                        e.dataTransfer.setDragImage(emptyCanvas, 0, 0);
+                const dragHandle = document.createElement("div");
+                dragHandle.className = "hand-group-drag-handle";
+                dragHandle.draggable = true;
+                dragHandle.innerText = "⋮⋮";
+                dragHandle.title = "Drag to reorder this group";
+
+                dragHandle.ondragstart = (e) => {
+                    e.stopPropagation();
+                    activeDraggedGroupIdx = gIdx;
+                    activeDraggedCardKey = null;
+                    activeDraggedFromIndex = null;
+                    draggingHandCardKey = null;
+                    clusterEl.classList.add("dragging-group");
+                    createFloatingGroupGhost(clusterEl, e.clientX, e.clientY);
+                    if (e.dataTransfer) {
+                        e.dataTransfer.effectAllowed = "move";
+                        e.dataTransfer.setData("application/x-rummy-group-idx", String(gIdx));
+                        e.dataTransfer.setData("text/plain", `group:${gIdx}`);
+                        if (typeof e.dataTransfer.setDragImage === "function") {
+                            const emptyCanvas = document.createElement("canvas");
+                            emptyCanvas.width = 1;
+                            emptyCanvas.height = 1;
+                            e.dataTransfer.setDragImage(emptyCanvas, 0, 0);
+                        }
                     }
-                }
-            };
+                };
 
-            dragHandle.ondragend = () => {
-                activeDraggedGroupIdx = null;
-                document.querySelectorAll(".hand-group-cluster.dragging-group, .hand-group-cluster.drag-over").forEach(el => {
-                    el.classList.remove("dragging-group");
-                    el.classList.remove("drag-over");
-                });
-                clearGroupReorderIndicators(handContainer);
-                removeFloatingGroupGhost();
-            };
-
-            clusterEl.ondragenter = (e) => {
-                e.preventDefault();
-                if (activeDraggedGroupIdx !== null && activeDraggedGroupIdx !== gIdx) {
-                    clusterEl.classList.add("drag-over");
-                }
-            };
-            clusterEl.ondragover = (e) => {
-                e.preventDefault();
-                if (activeDraggedGroupIdx !== null && activeDraggedGroupIdx !== gIdx) {
-                    const rect = clusterEl.getBoundingClientRect();
-                    const x = (typeof e.clientX === "number" && Number.isFinite(e.clientX) && e.clientX !== 0)
-                        ? e.clientX
-                        : lastGroupDragClientX;
-                    const groupCenterX = rect.left + rect.width / 2;
-                    const mergeHalfWidth = Math.max(16, Math.min(rect.width * 0.175, 42));
-                    const inMergeCore = typeof x === "number" && Number.isFinite(x) && Math.abs(x - groupCenterX) <= mergeHalfWidth;
-                    if (clusterEl.classList.contains("drag-over") !== inMergeCore) {
-                        clusterEl.classList.toggle("drag-over", inMergeCore);
-                    }
-                    updateGroupReorderShiftPreview(handContainer, e.clientX, activeDraggedGroupIdx);
-                    return;
-                }
-                if (activeDraggedCardKey && !clusterEl.classList.contains("drag-over")) {
-                    clusterEl.classList.add("drag-over");
-                }
-            };
-            clusterEl.ondragleave = (e) => {
-                if (!clusterEl.contains(e.relatedTarget)) {
-                    clusterEl.classList.remove("drag-over");
-                }
-            };
-            clusterEl.ondrop = (e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                clusterEl.classList.remove("drag-over");
-
-                if (activeDraggedGroupIdx !== null) {
-                    const fromIdx = activeDraggedGroupIdx;
-                    const rect = clusterEl.getBoundingClientRect();
-                    const dropX = (typeof e.clientX === "number" && Number.isFinite(e.clientX) && e.clientX !== 0)
-                        ? e.clientX
-                        : lastGroupDragClientX;
-
-                    const groupCenterX = rect.left + rect.width / 2;
-                    const mergeHalfWidth = Math.max(16, Math.min(rect.width * 0.175, 42));
-                    const droppedDirectlyOnGroup =
-                        gIdx !== fromIdx &&
-                        typeof dropX === "number" &&
-                        Number.isFinite(dropX) &&
-                        Math.abs(dropX - groupCenterX) <= mergeHalfWidth;
-
-                    const dropSlot = getGroupDropSlot(handContainer, e.clientX, fromIdx);
-
-                    clearGroupReorderIndicators(handContainer);
+                dragHandle.ondragend = () => {
                     activeDraggedGroupIdx = null;
                     document.querySelectorAll(".hand-group-cluster.dragging-group, .hand-group-cluster.drag-over").forEach(el => {
                         el.classList.remove("dragging-group");
                         el.classList.remove("drag-over");
                     });
+                    clearGroupReorderIndicators(handContainer);
+                    removeFloatingGroupGhost();
+                };
 
-                    if (droppedDirectlyOnGroup) {
-                        mergeHandGroups(fromIdx, gIdx);
-                    } else {
-                        reorderHandGroupsAtSlot(fromIdx, dropSlot);
+                clusterEl.ondragenter = (e) => {
+                    e.preventDefault();
+                    if (activeDraggedGroupIdx !== null && activeDraggedGroupIdx !== gIdx) {
+                        clusterEl.classList.add("drag-over");
                     }
-                    return;
+                };
+                clusterEl.ondragover = (e) => {
+                    e.preventDefault();
+                    if (activeDraggedGroupIdx !== null && activeDraggedGroupIdx !== gIdx) {
+                        const rect = clusterEl.getBoundingClientRect();
+                        const x = (typeof e.clientX === "number" && Number.isFinite(e.clientX) && e.clientX !== 0)
+                            ? e.clientX
+                            : lastGroupDragClientX;
+                        const groupCenterX = rect.left + rect.width / 2;
+                        const mergeHalfWidth = Math.max(16, Math.min(rect.width * 0.175, 42));
+                        const inMergeCore = typeof x === "number" && Number.isFinite(x) && Math.abs(x - groupCenterX) <= mergeHalfWidth;
+                        if (clusterEl.classList.contains("drag-over") !== inMergeCore) {
+                            clusterEl.classList.toggle("drag-over", inMergeCore);
+                        }
+                        updateGroupReorderShiftPreview(handContainer, e.clientX, activeDraggedGroupIdx);
+                        return;
+                    }
+                    if (activeDraggedCardKey && !clusterEl.classList.contains("drag-over")) {
+                        clusterEl.classList.add("drag-over");
+                    }
+                };
+                clusterEl.ondragleave = (e) => {
+                    if (!clusterEl.contains(e.relatedTarget)) {
+                        clusterEl.classList.remove("drag-over");
+                    }
+                };
+                clusterEl.ondrop = (e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    clusterEl.classList.remove("drag-over");
+
+                    if (activeDraggedGroupIdx !== null) {
+                        const fromIdx = activeDraggedGroupIdx;
+                        const rect = clusterEl.getBoundingClientRect();
+                        const dropX = (typeof e.clientX === "number" && Number.isFinite(e.clientX) && e.clientX !== 0)
+                            ? e.clientX
+                            : lastGroupDragClientX;
+
+                        const groupCenterX = rect.left + rect.width / 2;
+                        const mergeHalfWidth = Math.max(16, Math.min(rect.width * 0.175, 42));
+                        const droppedDirectlyOnGroup =
+                            gIdx !== fromIdx &&
+                            typeof dropX === "number" &&
+                            Number.isFinite(dropX) &&
+                            Math.abs(dropX - groupCenterX) <= mergeHalfWidth;
+
+                        const dropSlot = getGroupDropSlot(handContainer, e.clientX, fromIdx);
+
+                        clearGroupReorderIndicators(handContainer);
+                        activeDraggedGroupIdx = null;
+                        document.querySelectorAll(".hand-group-cluster.dragging-group, .hand-group-cluster.drag-over").forEach(el => {
+                            el.classList.remove("dragging-group");
+                            el.classList.remove("drag-over");
+                        });
+
+                        if (droppedDirectlyOnGroup) {
+                            mergeHandGroups(fromIdx, gIdx);
+                        } else {
+                            reorderHandGroupsAtSlot(fromIdx, dropSlot);
+                        }
+                        return;
+                    }
+
+                    const keyToMove = activeDraggedCardKey || (e.dataTransfer && e.dataTransfer.getData("application/x-rummy-card-key"));
+                    activeDraggedCardKey = null;
+                    activeDraggedFromIndex = null;
+                    if (keyToMove) {
+                        moveCardToGroup(keyToMove, gIdx);
+                    }
+                };
+
+                const cardsRowEl = document.createElement("div");
+                cardsRowEl.className = "hand-group-cards-row";
+
+                const splitGuideEl = document.createElement("div");
+                splitGuideEl.className = "group-split-guide";
+                splitGuideEl.style.cssText = [
+                    "display: none",
+                    "position: absolute",
+                    "top: 0",
+                    "bottom: 0",
+                    "width: 0",
+                    "border-left: 2px dashed rgba(148, 163, 184, 0.85)",
+                    "filter: drop-shadow(0 0 1px rgba(15, 23, 42, 0.55))",
+                    "pointer-events: none",
+                    "z-index: 40",
+                    "transform: translateX(-50%)"
+                ].join(";");
+                splitGuideEl.innerHTML = `<span style="position:absolute; top:8px; left:50%; transform:translateX(-50%) rotate(90deg); display:inline-flex; align-items:center; justify-content:center; width:20px; height:20px; background:rgba(15, 23, 42, 0.88); color:#f1c40f; border:1px solid rgba(241, 196, 15, 0.65); border-radius:999px; font-size:11px; line-height:1; z-index:41;">✂</span>`;
+
+                if (cardsRowEl.style.position !== "relative" && cardsRowEl.style.position !== "absolute") {
+                    cardsRowEl.style.position = "relative";
                 }
+                cardsRowEl.appendChild(splitGuideEl);
 
-                const keyToMove = activeDraggedCardKey || (e.dataTransfer && e.dataTransfer.getData("application/x-rummy-card-key"));
-                activeDraggedCardKey = null;
-                activeDraggedFromIndex = null;
-                if (keyToMove) {
-                    moveCardToGroup(keyToMove, gIdx);
-                }
-            };
+                let splitDwellTimer = null;
+                let pendingSplitBoundary = null;
 
-            const cardsRowEl = document.createElement("div");
-            cardsRowEl.className = "hand-group-cards-row";
+                const clearSplitDwellTimer = () => {
+                    if (splitDwellTimer) {
+                        clearTimeout(splitDwellTimer);
+                        splitDwellTimer = null;
+                    }
+                    pendingSplitBoundary = null;
+                };
 
-            const splitGuideEl = document.createElement("div");
-            splitGuideEl.className = "group-split-guide";
-            splitGuideEl.style.cssText = [
-                "display: none",
-                "position: absolute",
-                "top: 0",
-                "bottom: 0",
-                "width: 0",
-                "border-left: 2px dashed rgba(148, 163, 184, 0.85)",
-                "filter: drop-shadow(0 0 1px rgba(15, 23, 42, 0.55))",
-                "pointer-events: none",
-                "z-index: 40",
-                "transform: translateX(-50%)"
-            ].join(";");
-            splitGuideEl.innerHTML = `<span style="position:absolute; top:8px; left:50%; transform:translateX(-50%) rotate(90deg); display:inline-flex; align-items:center; justify-content:center; width:20px; height:20px; background:rgba(15, 23, 42, 0.88); color:#f1c40f; border:1px solid rgba(241, 196, 15, 0.65); border-radius:999px; font-size:11px; line-height:1; z-index:41;">✂</span>`;
+                const hideSplitGuide = () => {
+                    clearSplitDwellTimer();
+                    splitGuideEl.style.display = "none";
+                    delete cardsRowEl.dataset.hoverSplitIndex;
+                };
 
-            if (cardsRowEl.style.position !== "relative" && cardsRowEl.style.position !== "absolute") {
-                cardsRowEl.style.position = "relative";
-            }
-            cardsRowEl.appendChild(splitGuideEl);
+                cardsRowEl.onmousemove = (e) => {
+                    if (
+                        draggingHandCardKey ||
+                        activeDraggedCardKey ||
+                        activeDraggedGroupIdx !== null ||
+                        groupIndices.length < 2
+                    ) {
+                        hideSplitGuide();
+                        return;
+                    }
 
-            let splitDwellTimer = null;
-            let pendingSplitBoundary = null;
+                    const boundary = findGroupSplitBoundary(cardsRowEl, e.clientX, 6);
+                    if (!boundary) {
+                        hideSplitGuide();
+                        return;
+                    }
 
-            const clearSplitDwellTimer = () => {
-                if (splitDwellTimer) {
-                    clearTimeout(splitDwellTimer);
-                    splitDwellTimer = null;
-                }
-                pendingSplitBoundary = null;
-            };
+                    if (cardsRowEl.dataset.hoverSplitIndex === String(boundary.splitIndex)) {
+                        splitGuideEl.style.left = `${boundary.localLeft}px`;
+                        splitGuideEl.style.display = "block";
+                        return;
+                    }
 
-            const hideSplitGuide = () => {
-                clearSplitDwellTimer();
-                splitGuideEl.style.display = "none";
-                delete cardsRowEl.dataset.hoverSplitIndex;
-            };
+                    if (
+                        pendingSplitBoundary &&
+                        pendingSplitBoundary.splitIndex === boundary.splitIndex &&
+                        splitDwellTimer
+                    ) {
+                        pendingSplitBoundary = boundary;
+                        return;
+                    }
 
-            cardsRowEl.onmousemove = (e) => {
-                if (
-                    draggingHandCardKey ||
-                    activeDraggedCardKey ||
-                    activeDraggedGroupIdx !== null ||
-                    groupIndices.length < 2
-                ) {
-                    hideSplitGuide();
-                    return;
-                }
-
-                const boundary = findGroupSplitBoundary(cardsRowEl, e.clientX, 6);
-                if (!boundary) {
-                    hideSplitGuide();
-                    return;
-                }
-
-                if (cardsRowEl.dataset.hoverSplitIndex === String(boundary.splitIndex)) {
-                    splitGuideEl.style.left = `${boundary.localLeft}px`;
-                    splitGuideEl.style.display = "block";
-                    return;
-                }
-
-                if (
-                    pendingSplitBoundary &&
-                    pendingSplitBoundary.splitIndex === boundary.splitIndex &&
-                    splitDwellTimer
-                ) {
+                    clearSplitDwellTimer();
                     pendingSplitBoundary = boundary;
-                    return;
-                }
+                    splitDwellTimer = setTimeout(() => {
+                        splitDwellTimer = null;
+                        if (!pendingSplitBoundary) return;
+                        cardsRowEl.dataset.hoverSplitIndex = String(pendingSplitBoundary.splitIndex);
+                        splitGuideEl.style.left = `${pendingSplitBoundary.localLeft}px`;
+                        splitGuideEl.style.display = "block";
+                    }, 140);
+                };
 
-                clearSplitDwellTimer();
-                pendingSplitBoundary = boundary;
-                splitDwellTimer = setTimeout(() => {
-                    splitDwellTimer = null;
-                    if (!pendingSplitBoundary) return;
-                    cardsRowEl.dataset.hoverSplitIndex = String(pendingSplitBoundary.splitIndex);
-                    splitGuideEl.style.left = `${pendingSplitBoundary.localLeft}px`;
-                    splitGuideEl.style.display = "block";
-                }, 140);
-            };
-
-            cardsRowEl.onmouseleave = () => {
-                hideSplitGuide();
-            };
-
-            cardsRowEl.addEventListener("click", (e) => {
-                if (
-                    draggingHandCardKey ||
-                    activeDraggedCardKey ||
-                    activeDraggedGroupIdx !== null
-                ) {
+                cardsRowEl.onmouseleave = () => {
                     hideSplitGuide();
-                    return;
-                }
+                };
 
-                const rawSplitIdx = cardsRowEl.dataset.hoverSplitIndex;
-                const splitIdx = rawSplitIdx !== undefined ? Number(rawSplitIdx) : NaN;
-                if (!Number.isInteger(splitIdx) || splitIdx <= 0 || splitIdx >= groupIndices.length) {
-                    return;
-                }
+                cardsRowEl.addEventListener("click", (e) => {
+                    if (
+                        draggingHandCardKey ||
+                        activeDraggedCardKey ||
+                        activeDraggedGroupIdx !== null
+                    ) {
+                        hideSplitGuide();
+                        return;
+                    }
 
-                e.preventDefault();
-                e.stopPropagation();
-                hideSplitGuide();
-                splitHandGroupAt(gIdx, splitIdx);
-            }, true);
+                    const rawSplitIdx = cardsRowEl.dataset.hoverSplitIndex;
+                    const splitIdx = rawSplitIdx !== undefined ? Number(rawSplitIdx) : NaN;
+                    if (!Number.isInteger(splitIdx) || splitIdx <= 0 || splitIdx >= groupIndices.length) {
+                        return;
+                    }
 
-            cardsRowEl.ondragover = (e) => {
-                if (activeDraggedGroupIdx !== null) return;
-                const key = draggingHandCardKey || activeDraggedCardKey;
-                if (!key) return;
-                e.preventDefault();
-                e.stopPropagation();
-                if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
-                updateReorderShiftPreview(cardsRowEl, e.clientX, key);
-            };
+                    e.preventDefault();
+                    e.stopPropagation();
+                    hideSplitGuide();
+                    splitHandGroupAt(gIdx, splitIdx);
+                }, true);
 
-            cardsRowEl.ondragleave = (e) => {
-                if (activeDraggedGroupIdx !== null) return;
-                if (!e.relatedTarget || !clusterEl.contains(e.relatedTarget)) {
+                cardsRowEl.ondragover = (e) => {
+                    if (activeDraggedGroupIdx !== null) return;
+                    const key = draggingHandCardKey || activeDraggedCardKey;
+                    if (!key) return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+                    updateReorderShiftPreview(cardsRowEl, e.clientX, key);
+                };
+
+                cardsRowEl.ondragleave = (e) => {
+                    if (activeDraggedGroupIdx !== null) return;
+                    if (!e.relatedTarget || !clusterEl.contains(e.relatedTarget)) {
+                        clearReorderIndicators(cardsRowEl);
+                    }
+                };
+
+                cardsRowEl.ondrop = (e) => {
+                    if (activeDraggedGroupIdx !== null) return;
+                    const movedKey = draggingHandCardKey || activeDraggedCardKey;
+                    if (!movedKey) return;
+
+                    e.preventDefault();
+                    e.stopPropagation();
+                    
+                    const dropSlot = getTargetSlotInRow(cardsRowEl, e.clientX, movedKey);
                     clearReorderIndicators(cardsRowEl);
-                }
-            };
+                    clearNewCardHighlights();
+                    draggingHandCardKey = null;
+                    activeDraggedCardKey = null;
+                    activeDraggedFromIndex = null;
 
-            cardsRowEl.ondrop = (e) => {
-                if (activeDraggedGroupIdx !== null) return;
-                const movedKey = draggingHandCardKey || activeDraggedCardKey;
-                if (!movedKey) return;
+                    const orderedKeys = Array.from(cardsRowEl.querySelectorAll(".playing-card"))
+                        .map(el => el.dataset.cardKey)
+                        .filter(k => k && k !== movedKey);
 
-                e.preventDefault();
-                e.stopPropagation();
+                    const clampedSlot = Math.max(0, Math.min(dropSlot, orderedKeys.length));
+                    orderedKeys.splice(clampedSlot, 0, movedKey);
 
-                const dropSlot = getTargetSlotInRow(cardsRowEl, e.clientX, movedKey);
-                clearReorderIndicators(cardsRowEl);
-                draggingHandCardKey = null;
-                activeDraggedCardKey = null;
-                activeDraggedFromIndex = null;
+                    const keyToCard = new Map();
+                    myData.hand.forEach((c, i) => {
+                        const k = indexToInstanceKey.get(i) || cardInstanceKeys[i] || cardKey(c);
+                        keyToCard.set(k, c);
+                    });
 
-                const orderedKeys = Array.from(cardsRowEl.querySelectorAll(".playing-card"))
-                    .map(el => el.dataset.cardKey)
-                    .filter(k => k && k !== movedKey);
+                    const reorderedGroupCards = orderedKeys
+                        .map(k => keyToCard.get(k))
+                        .filter(Boolean);
 
-                const clampedSlot = Math.max(0, Math.min(dropSlot, orderedKeys.length));
-                orderedKeys.splice(clampedSlot, 0, movedKey);
+                    if (reorderedGroupCards.length === 0) return;
 
-                const keyToCard = new Map();
-                myData.hand.forEach((c, i) => {
-                    const k = indexToInstanceKey.get(i) || cardInstanceKeys[i] || cardKey(c);
-                    keyToCard.set(k, c);
-                });
+                    const movedSet = new Set(orderedKeys);
+                    handGroups = handGroups
+                        .map((grp, idx) => idx === gIdx ? [...orderedKeys] : grp.filter(k => !movedSet.has(k)))
+                        .filter(grp => grp.length > 0);
 
-                const reorderedGroupCards = orderedKeys
-                    .map(k => keyToCard.get(k))
-                    .filter(Boolean);
-
-                if (reorderedGroupCards.length === 0) return;
-
-                // Update handGroups in place for this group
-                const movedSet = new Set(orderedKeys);
-                handGroups = handGroups
-                    .map((grp, idx) => idx === gIdx ? [...orderedKeys] : grp.filter(k => !movedSet.has(k)))
-                    .filter(grp => grp.length > 0);
-
-                // Rebuild full hand preserving order across all groups
-                const fullReorderedHand = [];
-                const seenCards = new Set();
-                for (const grp of handGroups) {
-                    for (const k of grp) {
-                        const card = keyToCard.get(k);
-                        if (card && !seenCards.has(k)) {
-                            seenCards.add(k);
-                            fullReorderedHand.push(card);
+                    const fullReorderedHand = [];
+                    const seenCards = new Set();
+                    for (const grp of handGroups) {
+                        for (const k of grp) {
+                            const card = keyToCard.get(k);
+                            if (card && !seenCards.has(k)) {
+                                seenCards.add(k);
+                                fullReorderedHand.push(card);
+                            }
                         }
                     }
-                }
-                myData.hand.forEach((c, i) => {
-                    const k = indexToInstanceKey.get(i) || cardInstanceKeys[i] || cardKey(c);
-                    if (!seenCards.has(k)) {
-                        seenCards.add(k);
-                        fullReorderedHand.push(c);
+                    myData.hand.forEach((c, i) => {
+                        const k = indexToInstanceKey.get(i) || cardInstanceKeys[i] || cardKey(c);
+                        if (!seenCards.has(k)) {
+                            seenCards.add(k);
+                            fullReorderedHand.push(c);
+                        }
+                    });
+
+                    myData.hand = fullReorderedHand;
+                    window._pendingReorderHand = fullReorderedHand.map(c => ({ value: c.value, suit: c.suit }));
+                    window._pendingReorderUntil = Date.now() + 1500;
+                    previousHandSnapshot = fullReorderedHand.map(c => ({ value: c.value, suit: c.suit }));
+                    selectedIndices.clear();
+                    syncHandGroupsWithHand(fullReorderedHand);
+                    renderGame(lastKnownState);
+
+                    if (ws && ws.readyState === WebSocket.OPEN) {
+                        sendAction("REORDER_HAND", { hand: fullReorderedHand });
                     }
+                };
+
+                groupIndices.forEach(idx => {
+                    const cardEl = buildCardElementForIndex(idx);
+                    if (cardEl) cardsRowEl.appendChild(cardEl);
                 });
-
-                myData.hand = fullReorderedHand;
-                window._pendingReorderHand = fullReorderedHand.map(c => ({ value: c.value, suit: c.suit }));
-                window._pendingReorderUntil = Date.now() + 1500;
-                previousHandSnapshot = fullReorderedHand.map(c => ({ value: c.value, suit: c.suit }));
-                selectedIndices.clear();
-                syncHandGroupsWithHand(fullReorderedHand);
-                renderGameCurrentState();
-
-                if (ws && ws.readyState === WebSocket.OPEN) {
-                    sendAction("REORDER_HAND", { hand: fullReorderedHand });
-                }
-            };
-
-            groupIndices.forEach(idx => {
-                const cardEl = buildCardElementForIndex(idx);
-                if (cardEl) cardsRowEl.appendChild(cardEl);
+                clusterEl.appendChild(cardsRowEl);
+                clusterEl.appendChild(dragHandle);
+                handContainer.appendChild(clusterEl);
             });
-            clusterEl.appendChild(cardsRowEl);
-            clusterEl.appendChild(dragHandle);
-            handContainer.appendChild(clusterEl);
-        });
 
-        const totalVisibleCards = (myData && Array.isArray(myData.hand))
-            ? myData.hand.filter((_, idx) => !(isLaydownActive && Object.values(assignedHandIndices).includes(idx))).length
-            : 0;
+            const totalVisibleCards = (myData && Array.isArray(myData.hand))
+                ? myData.hand.filter((_, idx) => !(isLaydownActive && Object.values(assignedHandIndices).includes(idx))).length
+                : 0;
 
-        if (totalVisibleCards > 0) {
-            handContainer.style.display = "flex";
-            handContainer.style.flexWrap = "wrap";
-            handContainer.style.justifyContent = "center";
-            handContainer.style.alignItems = "flex-start";
-            handContainer.style.alignContent = "flex-start";
-            handContainer.style.width = "100%";
-            handContainer.style.height = "126px";
-            handContainer.style.overflow = "visible";
+            if (totalVisibleCards > 0) {
+                handContainer.style.display = "flex";
+                handContainer.style.flexWrap = "wrap";
+                handContainer.style.justifyContent = "center";
+                handContainer.style.alignItems = "flex-start";
+                handContainer.style.alignContent = "flex-start";
+                handContainer.style.width = "100%";
+                handContainer.style.overflow = "visible";
 
-            fitHandRowToContainer(handContainer);
-        } else {
-            const controlsEl = document.getElementById("player-controls-container");
-            handContainer.style.transform = "translateY(0px)";
-            controlsEl.style.transform = "translateY(0px)";
-            if (controlsEl) {
-                controlsEl.style.marginTop = "0px";
+                if (!options.skipHandResize) {
+                    const sizeActionReasons = new Set([
+                        "draw",
+                        "buy",
+                        "discard",
+                        "laydown",
+                        "table-play",
+                        "group-change",
+                        "deal",
+                        "forced",
+                    ]);
+                    const requestedResize = Boolean(
+                        options.resizeHand || (options.resizeReason && sizeActionReasons.has(options.resizeReason))
+                    );
+
+                   const isWindowTransitionOnly =
+                        !options.resizeHand &&
+                        !options.forceResize &&
+                        options.resizeReason !== "group-change" &&
+                        handContainer.dataset.layoutInitialized === "true";
+
+                    if (requestedResize || (!isWindowTransitionOnly && groupsChanged) || !handContainer.dataset.layoutInitialized) {
+                        requestHandResize(options.resizeReason || (groupsChanged ? "group-change" : "init"), {
+                            force: Boolean(options.forceResize || groupsChanged || !handContainer.dataset.layoutInitialized),
+                            allowSpacingUpdate: true,
+                        });
+                    }
+                }
+            } else {
+                const controlsEl = document.getElementById("player-controls-container");
+                handContainer.style.transform = "translateY(0px)";
+                if (controlsEl) {
+                    controlsEl.style.transform = "translateY(0px)";
+                    controlsEl.style.marginTop = "0px";
+                }
             }
         }
     }
@@ -6115,6 +6462,11 @@ function renderGame(state) {
         });
     });
 
+    const currTotalTableCards = Object.values(state.players || {}).reduce((sum, pInfo) => {
+        const table = pInfo?.table || [];
+        return sum + table.reduce((mSum, mObj) => mSum + (mObj?.cards?.length || 0), 0);
+    }, 0);
+
     if (
         !isPreDeal &&
         !isDealVisualPhase &&
@@ -6122,6 +6474,25 @@ function renderGame(state) {
         prevCardCountsForAnim.size > 0 &&
         state.status === "PLAYING"
     ) {
+        const ev = state.recent_event || null;
+        const evKind = String(ev?.kind || ev?.type || "").toUpperCase();
+        const isBuyEvent = evKind === "BOUGHT" || evKind === "BUY";
+        const isMeldEvent =
+            evKind.includes("MELD") ||
+            evKind.includes("LAY") ||
+            evKind.includes("OFF") ||
+            evKind.includes("TABLE");
+        const tableCardsGrew =
+            prevTotalTableCardsForAnim !== null && currTotalTableCards > prevTotalTableCardsForAnim;
+        const pileTopChanged = JSON.stringify(currentPileTop) !== JSON.stringify(prevPileTopForAnim);
+        let didPopDiscard = false;
+        let handledPileChange = false;
+
+        if (isBuyEvent && discardStack.length > 0) {
+            popDiscardStackCard();
+            didPopDiscard = true;
+        }
+
         Object.entries(state.players || {}).forEach(([pName, pInfo]) => {
             const prevCount = prevCardCountsForAnim.get(pName) ?? 0;
             const currCount = pInfo.card_count ?? 0;
@@ -6129,9 +6500,11 @@ function renderGame(state) {
             if (currCount > prevCount) {
                 const diff = currCount - prevCount;
                 const deckDropped = currentDeckCount < prevDeckCountForAnim;
-                const pileTopChanged = JSON.stringify(currentPileTop) !== JSON.stringify(prevPileTopForAnim);
 
-                if (diff === 1 && !deckDropped && pileTopChanged && prevPileTopForAnim) {
+                if (!deckDropped && prevPileTopForAnim && !didPopDiscard && discardStack.length > 0) {
+                    popDiscardStackCard();
+                    didPopDiscard = true;
+                    handledPileChange = true;
                     animateFlyingCard("to_player", pName, prevPileTopForAnim, true);
                     playCardFlick(80);
                 } else if (deckDropped) {
@@ -6143,13 +6516,25 @@ function renderGame(state) {
                 }
             } else if (currCount < prevCount) {
                 const diff = prevCount - currCount;
-                if (diff === 1 && currentPileTop && JSON.stringify(currentPileTop) !== JSON.stringify(prevPileTopForAnim)) {
+                const actorMatches = !ev?.player || ev.player === pName;
+                const isTablePlay = isMeldEvent || tableCardsGrew;
+                const isDiscard =
+                    diff === 1 &&
+                    currentPileTop &&
+                    actorMatches &&
+                    !isTablePlay &&
+                    !isBuyEvent;
+
+                if (isDiscard && !handledPileChange) {
+                    handledPileChange = true;
+                    pushDiscardStackCard(currentPileTop);
                     animateFlyingCard("to_pile", pName, currentPileTop, false);
                     playCardFlick(-70);
                 }
             }
         });
     }
+    prevTotalTableCardsForAnim = currTotalTableCards;
 
     if (
         !isPreDeal &&
@@ -6202,6 +6587,9 @@ function renderGame(state) {
             if (recentEvt.kind === "BOUGHT" && typeof playBuyChime === "function") {
                 playBuyChime();
             }
+            /*if (recentEvt.kind === "CLEAN_DEAL" && typeof showCenterCleanDealStamp === "function") {
+                showCenterCleanDealStamp(recentEvt);
+            }*/
             if (typeof attachPlayerStamp === "function") {
                 attachPlayerStamp(recentEvt.player, recentEvt.kind);
             }
