@@ -841,7 +841,8 @@ function openGameInfoModal(state) {
             .sort((a, b) => (a[1]?.score ?? 0) - (b[1]?.score ?? 0))
             .map(([name, info]) => {
                 const label = name === myName ? `${name} (You)` : name;
-                return `<li style="display:flex; justify-content:space-between; padding:4px 0;"><span>${label}</span><strong>${info?.score ?? 0} pts</strong></li>`;
+                const currentPlayerStyle = name === myName ? "color:#f1c40f; font-weight:700;" : "";
+                return `<li style="display:flex; justify-content:space-between; padding:4px 0; ${currentPlayerStyle}"><span>${label}</span><strong>${info?.score ?? 0} pts</strong></li>`;
             })
             .join("")
         : "<li>No score data available yet.</li>";
@@ -870,11 +871,11 @@ function openGameInfoModal(state) {
     body.innerHTML = `
         <section style="margin-bottom:16px;">
             <h3 style="margin:0 0 8px 0; font-size:14px; text-transform:uppercase; letter-spacing:0.6px; color:#2ecc71;">Current Scores</h3>
-            <ul style="list-style:none; padding:0; margin:0;">${scoresHtml}</ul>
+            <ul style="list-style:none; padding:0 0 0 22px; margin:0;">${scoresHtml}</ul>
         </section>
         <section style="margin-bottom:16px;">
             <h3 style="margin:0 0 8px 0; font-size:14px; text-transform:uppercase; letter-spacing:0.6px; color:#2ecc71;">Card Point Values</h3>
-            <ul style="list-style:none; padding:0; margin:0; line-height:1.6;">
+            <ul style="list-style:none; padding:0 0 0 22px; margin:0; line-height:1.6;">
                 <li style="display:flex; justify-content:space-between;"><span>9 &amp; down</span><strong>5 pts</strong></li>
                 <li style="display:flex; justify-content:space-between;"><span>10 &amp; up</span><strong>10 pts</strong></li>
                 <li style="display:flex; justify-content:space-between;"><span>Aces</span><strong>15 pts</strong></li>
@@ -895,8 +896,129 @@ function closeGameInfoModal() {
     if (overlay) overlay.style.display = "none";
 }
 
+let settingsCardThemeDraft = { back: null, front: null };
+
+function renderSettingsCardThemePicker(containerId, themes, kind, selectedSlug) {
+    const container = document.getElementById(containerId);
+    if (!container || !themes.length) return;
+
+    const isBack = kind === "back";
+    const getLabel = isBack ? formatCardBackLabel : formatCardFrontLabel;
+    const currentSlug = themes.some(theme => theme.slug === selectedSlug) ? selectedSlug : themes[0].slug;
+    let currentIdx = themes.findIndex(theme => theme.slug === currentSlug);
+
+    container.innerHTML = "";
+    container.style.display = "flex";
+    container.style.flexDirection = "column";
+    container.style.alignItems = "center";
+    container.style.gap = "8px";
+    container.style.width = "100%";
+
+    const controls = document.createElement("div");
+    controls.style.cssText = "display:flex; align-items:center; justify-content:space-between; gap:6px; width:100%;";
+
+    const makeArrow = (text, title) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.innerText = text;
+        button.title = title;
+        button.style.cssText = "background:rgba(255,255,255,0.08); color:#e8ece9; border:1px solid rgba(255,255,255,0.22); border-radius:6px; padding:5px 9px; font-size:12px; line-height:1; cursor:pointer; flex-shrink:0;";
+        return button;
+    };
+
+    const previous = makeArrow("◀", `Previous card ${kind}`);
+    const next = makeArrow("▶", `Next card ${kind}`);
+    const label = document.createElement("span");
+    label.style.cssText = "flex:1; text-align:center; font-size:12px; font-weight:700; color:#fff; line-height:1.2;";
+
+    let preview;
+    if (isBack) {
+        preview = document.createElement("div");
+        preview.className = "opponent-mini-back";
+        preview.style.cssText = "width:54px; height:78px; margin-left:0; flex-shrink:0;";
+    } else {
+        preview = document.createElement("div");
+        preview.style.cssText = "position:relative; width:122px; height:78px; overflow:visible; align-self:center;";
+    }
+
+    const syncPreview = () => {
+        const theme = themes[currentIdx];
+        label.innerText = getLabel(theme);
+        if (isBack) {
+            preview.style.background = theme.bg;
+            preview.style.backgroundSize = theme.bgSize || "auto";
+            preview.style.backgroundPosition = theme.bgPos || "0 0";
+            preview.style.borderColor = theme.border;
+            preview.style.setProperty("--card-back-accent", theme.accent);
+            return;
+        }
+
+        preview.innerHTML = "";
+        const samples = [
+            { value: "K", suit: "♠", className: "" },
+            { value: "Q", suit: "♥", className: "red" },
+            { value: "Joker", suit: "★", className: "wild joker-card" },
+        ];
+        samples.forEach((card, index) => {
+            const cardEl = document.createElement("div");
+            cardEl.className = `playing-card lobby-front-sample ${card.className}`;
+            cardEl.style.position = "absolute";
+            cardEl.style.left = `${index * 34}px`;
+            cardEl.style.top = "0";
+            cardEl.style.width = "54px";
+            cardEl.style.height = "78px";
+            cardEl.style.padding = "4px";
+            cardEl.style.borderRadius = "7px";
+            cardEl.style.boxShadow = "0 2px 6px rgba(0,0,0,0.28)";
+            cardEl.style.zIndex = String(index + 1);
+            cardEl.style.setProperty("--card-front-bg", theme.bg);
+            cardEl.style.setProperty("--card-front-border", theme.border);
+            cardEl.style.setProperty("--card-front-frame", theme.frame);
+            cardEl.style.setProperty("--card-front-divider", theme.divider || "linear-gradient(90deg, transparent, rgba(168,152,122,0.34), transparent)");
+            cardEl.style.setProperty("--card-front-ink-black", theme.inkBlack || "#18201d");
+            cardEl.style.setProperty("--card-front-ink-red", theme.inkRed || "#c62828");
+            cardEl.style.setProperty("--card-front-ink-joker", theme.inkJoker || theme.inkBlack || "#18201d");
+            cardEl.style.setProperty("--card-front-ink-wild", theme.wildInkBlack || theme.inkBlack || "#18201d");
+            cardEl.style.setProperty("--card-front-wild-bg", theme.wildBg);
+            cardEl.style.setProperty("--card-front-wild-border", theme.wildBorder);
+            cardEl.style.setProperty("--card-front-wild-frame", theme.wildFrame || "rgba(212,160,23,0.45)");
+            cardEl.innerHTML = card.value === "Joker"
+                ? `<div class="card-corner-tl"><span class="card-rank">J</span></div><div class="lobby-joker-mark">★</div><div class="card-corner-br"><span class="card-rank">J</span></div>`
+                : buildPlayingCardInnerHTML(card);
+            preview.appendChild(cardEl);
+        });
+    };
+
+    const step = delta => {
+        currentIdx = (currentIdx + delta + themes.length) % themes.length;
+        settingsCardThemeDraft[isBack ? "back" : "front"] = themes[currentIdx].slug;
+        syncPreview();
+    };
+    previous.onclick = () => step(-1);
+    next.onclick = () => step(1);
+    controls.append(previous, label, next);
+    container.append(controls, preview);
+    syncPreview();
+}
+
+function renderSettingsCardThemePickers() {
+    const backThemes = window.CARD_BACK_THEMES || [];
+    const frontThemes = window.CARD_FRONT_THEMES || [];
+    if (!backThemes.length || !frontThemes.length) return;
+    settingsCardThemeDraft.back = getSavedCardBackSlug() || backThemes[0].slug;
+    settingsCardThemeDraft.front = getSavedCardFrontSlug() || frontThemes[0].slug;
+    renderSettingsCardThemePicker("settingsCardBackPicker", backThemes, "back", settingsCardThemeDraft.back);
+    renderSettingsCardThemePicker("settingsCardFrontPicker", frontThemes, "front", settingsCardThemeDraft.front);
+}
+
+function applySettingsCardThemes() {
+    if (settingsCardThemeDraft.back) applyCardBackTheme(settingsCardThemeDraft.back);
+    if (settingsCardThemeDraft.front) applyCardFrontTheme(settingsCardThemeDraft.front);
+}
+
 function openCardSettingsModal() {
     closeGameInfoModal();
+    renderSettingsCardThemePickers();
     const overlay = document.getElementById("cardSettingsOverlay");
     if (overlay) overlay.style.display = "block";
     if (isLocalHost) sendAction("SANDBOX_STATUS");
@@ -918,7 +1040,10 @@ document.addEventListener("DOMContentLoaded", () => {
     const soundToggleBtn = document.getElementById("soundToggleBtn");
     const sandboxSection = document.getElementById("sandboxSettingsSection");
     const sandboxToggleBtn = document.getElementById("sandboxSettingsToggle");
+    const applyCardThemesBtn = document.getElementById("applyCardThemesBtn");
     if (sandboxSection) sandboxSection.style.display = isLocalHost ? "flex" : "none";
+
+    if (applyCardThemesBtn) applyCardThemesBtn.addEventListener("click", applySettingsCardThemes);
 
     if (sandboxToggleBtn) {
         sandboxToggleBtn.addEventListener("click", () => {
@@ -2406,7 +2531,7 @@ function animateFlyingCard(direction, playerName, cardObj = null, usePileAsSourc
         flyer.innerHTML = buildPlayingCardInnerHTML(cardObj, false);
     } else {
         flyer.className = "card deck-back";
-        flyer.innerText = "DECK";
+        flyer.setAttribute("aria-hidden", "true");
     }
 
     document.body.appendChild(flyer);
@@ -4594,12 +4719,12 @@ function updateSandboxSettingsControl() {
         toggleBtn.textContent = localSandboxEnabled ? "On" : "Off";
         toggleBtn.setAttribute("aria-checked", String(localSandboxEnabled));
         toggleBtn.style.background = localSandboxEnabled ? "#2ecc71" : "#34423c";
-        toggleBtn.style.color = localSandboxEnabled ? "#10241b" : "#e8f3ef";
+        toggleBtn.style.color = localSandboxEnabled ? "#103526" : "#e8f3ef";
     }
     if (statusEl) {
         statusEl.textContent = localSandboxEnabled
-            ? "Enabled for this local server session. Console: shanghaiSandbox.give(...), setHand(...), or startRound(3)."
-            : "Off. Turn on to allow local console card injection.";
+            ? "Enabled developer commands for this local server session."
+            : "Turn on to allow local developer commands.";
     }
 }
 
@@ -4750,14 +4875,14 @@ function renderRoundEndScreen(state) {
 
         const detailedBtn = document.createElement("button");
         detailedBtn.innerText = "Detailed Scores";
-        detailedBtn.style.cssText = "flex:1; padding:14px; font-size:15px; background:#3498db; color:#fff; font-weight:bold; border-radius:6px; cursor:pointer;";
+        detailedBtn.style.cssText = "flex:1; padding:14px; font-size:15px; background:#3498db; color:#123653; font-weight:bold; border-radius:6px; cursor:pointer;";
         detailedBtn.onclick = openDetailedScoresModal;
         buttonsContainer.appendChild(detailedBtn);
 
         if (isGameOver) {
             const newGameBtn = document.createElement("button");
             newGameBtn.innerText = "New Game";
-            newGameBtn.style.cssText = "flex:1; padding:14px; font-size:15px; background:#e74c3c; color:#fff; font-weight:bold; border-radius:6px; cursor:pointer;";
+            newGameBtn.style.cssText = "flex:1; padding:14px; font-size:15px; background:#e74c3c; color:#511913; font-weight:bold; border-radius:6px; cursor:pointer;";
             newGameBtn.onclick = startNewGameLobby;
             buttonsContainer.appendChild(newGameBtn);
         } else {
@@ -4767,7 +4892,7 @@ function renderRoundEndScreen(state) {
             const readyNextBtn = document.createElement("button");
             readyNextBtn.id = "next-round-btn";
             readyNextBtn.innerText = amIReady ? "Ready ✓ (Click to Cancel)" : `Ready for Round ${summary.round_number + 1}`;
-            readyNextBtn.style.cssText = `flex:1; padding:14px; font-size:15px; background:${amIReady ? "#e74c3c" : "#2ecc71"}; color:${amIReady ? "#fff" : "#143d30"}; font-weight:bold; border-radius:6px; cursor:pointer;`;
+            readyNextBtn.style.cssText = `flex:1; padding:14px; font-size:15px; background:${amIReady ? "#e74c3c" : "#2ecc71"}; color:${amIReady ? "#511913" : "#103526"}; font-weight:bold; border-radius:6px; cursor:pointer;`;
             readyNextBtn.onclick = () => sendAction("NEXT_ROUND", { totalRounds: totalRounds });
             buttonsContainer.appendChild(readyNextBtn);
         }
@@ -5567,9 +5692,11 @@ function renderGame(state, options = {}) {
             if (amIReady) {
                 readyBtn.innerText = "Not Ready (Click to Cancel)";
                 readyBtn.style.background = "#e74c3c";
+                readyBtn.style.color = "#511913";
             } else {
                 readyBtn.innerText = "I'm Ready";
                 readyBtn.style.background = "#2ecc71";
+                readyBtn.style.color = "#103526";
             }
         }
         else if (state.status === "SPINNING") {
@@ -6573,7 +6700,7 @@ function renderGame(state, options = {}) {
         } else {
             buyBtn.innerText = amIInterested ? "Interested! (Click to Unflag)" : "Interested in Buying 🚩";
             buyBtn.style.background = amIInterested ? "#e74c3c" : "#f1c40f";
-            buyBtn.style.color = amIInterested ? "#fff" : "#143d30";
+            buyBtn.style.color = amIInterested ? "#511913" : "#574800";
             buyBtn.onclick = () => sendAction("TOGGLE_BUY_INTEREST");
         }
         controlsContainer.appendChild(buyBtn);
@@ -6634,6 +6761,7 @@ function renderGame(state, options = {}) {
         shanghaiDiscardBtn.type = "button";
         shanghaiDiscardBtn.innerText = "Discard for Shanghai";
         shanghaiDiscardBtn.style.background = "#e74c3c";
+        shanghaiDiscardBtn.style.color = "#511913";
         shanghaiDiscardBtn.disabled = selectedIndices.size !== 1;
         shanghaiDiscardBtn.style.opacity = selectedIndices.size === 1 ? "1" : "0.5";
         shanghaiDiscardBtn.onclick = discardSelected;
@@ -6666,6 +6794,7 @@ function renderGame(state, options = {}) {
                 } else {
                     actionBtn.innerText = "Cancel Table Play";
                     actionBtn.style.background = "#7f8c8d";
+                    actionBtn.style.color = "#26302f";
                     actionBtn.onclick = cancelTablePlay;
                 }
             }
@@ -6674,6 +6803,7 @@ function renderGame(state, options = {}) {
             const discardBtn = document.createElement("button");
             discardBtn.innerText = "Discard Selected";
             discardBtn.style.background = "#e74c3c";
+            discardBtn.style.color = "#511913";
             discardBtn.onclick = discardSelected;
 
             controlsContainer.appendChild(actionBtn);

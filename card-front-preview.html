@@ -77,27 +77,68 @@
 
     .preview-row {
       display: flex;
-      align-items: center;
-      gap: 26px;
-      margin-top: 6px;
-      flex-wrap: wrap;
+      align-items: flex-start;
       justify-content: center;
+      gap: 0;
+      margin-top: 6px;
+      padding: 0 12px 26px;
+      flex-wrap: nowrap;
     }
 
     .preview-item {
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 8px;
+      position: relative;
+      z-index: 1;
+      width: 82px;
+      flex: 0 0 82px;
+    }
+
+    .preview-item + .preview-item {
+      margin-left: -35px;
+    }
+
+    .preview-item + .preview-item .playing-card {
+      margin-left: 0;
+    }
+
+    .preview-item:hover {
+      z-index: 10;
+    }
+
+    .preview-item:hover .playing-card {
+      transform: translateY(-6px);
+    }
+
+    .playing-card {
+      transition: transform 0.14s ease;
     }
 
     .preview-caption {
-      font-size: 11px;
+      position: relative;
+      margin-top: 8px;
+      font-size: 10px;
       font-weight: 700;
       text-transform: uppercase;
-      letter-spacing: 0.7px;
-      color: rgba(244, 247, 245, 0.75);
+      letter-spacing: 0.5px;
+      color: rgba(244, 247, 245, 0.8);
+      white-space: nowrap;
+      padding: 1px 5px;
+      border-radius: 4px;
+      z-index: 2;
     }
+
+    .preview-item:nth-child(even) .preview-caption {
+      margin-top: 24px;
+    }
+
+    /* Micro-nudges to clear the 41px exposed-strip collision on Wild Black / Wild Red */
+    .preview-item:nth-child(1) .preview-caption { transform: translateX(-14px); }
+    .preview-item:nth-child(2) .preview-caption { transform: translateX(-10px); }
+    .preview-item:nth-child(3) .preview-caption { transform: translateX(-4px); }
+    .preview-item:nth-child(4) .preview-caption { transform: translateX(8px); }
+    .preview-item:nth-child(5) .preview-caption { transform: translateX(18px); }
 
     /* Playing card face structure matching the game board */
     .playing-card {
@@ -262,7 +303,7 @@
     </div>
 
     <div class="preview-item">
-      <div class="playing-card wild" aria-label="Wild card preview: Two of Clubs">
+      <div class="playing-card wild" aria-label="Wild black card preview: Two of Clubs">
         <div class="card-corner-tl">
           <span class="card-rank">2</span>
           <span class="card-suit-sm">♣</span>
@@ -272,7 +313,21 @@
           <span class="card-suit-sm">♣</span>
         </div>
       </div>
-      <span class="preview-caption">2 Wild</span>
+      <span class="preview-caption">Wild Black</span>
+    </div>
+
+    <div class="preview-item">
+      <div class="playing-card wild red" aria-label="Wild red card preview: Two of Diamonds">
+        <div class="card-corner-tl">
+          <span class="card-rank">2</span>
+          <span class="card-suit-sm">♦</span>
+        </div>
+        <div class="card-corner-br">
+          <span class="card-rank">2</span>
+          <span class="card-suit-sm">♦</span>
+        </div>
+      </div>
+      <span class="preview-caption">Wild Red</span>
     </div>
 
     <div class="preview-item">
@@ -284,7 +339,7 @@
           <span class="card-rank">JOKER</span>
         </div>
       </div>
-      <span class="preview-caption">Joker Wild</span>
+      <span class="preview-caption">Joker</span>
     </div>
   </div>
 

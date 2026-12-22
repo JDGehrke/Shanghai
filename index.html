@@ -3,6 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <title>Family Shanghai Rummy</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect x='7' y='4' width='50' height='56' rx='8' fill='%230e2b1d' stroke='%23f1c40f' stroke-width='4'/%3E%3Ctext x='32' y='43' text-anchor='middle' font-family='Arial,sans-serif' font-size='34' font-weight='700' fill='%23f1c40f'%3ES%3C/text%3E%3C/svg%3E">
     <style>
         * { box-sizing: border-box; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
         body {
@@ -63,11 +64,15 @@
         /* Buttons */
         button {
             padding: 10px 18px; font-size: 15px; border-radius: 6px; border: none;
-            background: #f1c40f; color: #143d30; font-weight: bold; cursor: pointer;
+            background: #f1c40f; color: #574800; font-weight: bold; cursor: pointer;
             transition: transform 0.1s, background 0.2s;
         }
         button:hover { background: #f39c12; transform: translateY(-1px); }
-        button:disabled { background: #555; color: #999; cursor: not-allowed; transform: none; }
+        button.settings-apply-button:hover {
+            background: rgba(148, 163, 184, 0.24);
+            color: #e5e7eb;
+        }
+        button:disabled { background: #555; color: #262626; cursor: not-allowed; transform: none; }
 
         /* Main Game Board */
         #game {
@@ -331,12 +336,12 @@
             padding: 5px 10px;
             font-size: 12px;
             background: rgba(255, 255, 255, 0.08);
-            color: #e8f3ef;
+            color: #17291f;
             border: 1px solid rgba(255, 255, 255, 0.18);
         }
         .card-back-list button.active {
             background: rgba(241, 196, 15, 0.24);
-            color: #f1c40f;
+            color: #574800;
             border-color: #f1c40f;
         }
         .card-back-select {
@@ -446,10 +451,10 @@
         }
 
         .turn-banner.round-out-banner {
-            background: #c0392b;
+            background: #e74c3c;
             color: #fff;
             border: 1px solid #ff8175;
-            box-shadow: 0 3px 12px rgba(192, 57, 43, 0.42);
+            box-shadow: 0 3px 12px rgba(231, 76, 60, 0.42);
         }
 
         .turn-status-stack {
@@ -462,7 +467,7 @@
 
         .buy-window-timer-pill {
             position: absolute;
-            top: calc(100% + 2px);
+            top: calc(100% + 3px);
             left: 50%;
             z-index: 1;
             display: inline-flex;
@@ -967,7 +972,7 @@
             color: #f1c40f;
         }
 
-        #closeGameInfoBtn {
+        .modal-close-btn {
             width: 30px;
             height: 30px;
             padding: 0;
@@ -978,11 +983,9 @@
             display: inline-flex;
             align-items: center;
             justify-content: center;
-        }
-
-        #closeGameInfoBtn:hover {
-            background: rgba(231, 76, 60, 0.85);
-            color: #fff;
+            line-height: 1;
+            cursor: pointer;
+            opacity: 0.75;
         }
 
         .game-info-overlay {
@@ -1021,19 +1024,9 @@
             right: 60px;
         }
 
-        /* Match Game Info's close button styling on both modals */
-        .modal-close-btn {
-            background: none;
-            border: none;
-            color: inherit;
-            font-size: 18px;
-            line-height: 1;
-            padding: 2px 6px;
-            cursor: pointer;
-            opacity: 0.75;
-        }
-
         .modal-close-btn:hover {
+            background: rgba(231, 76, 60, 0.85);
+            color: #fff;
             opacity: 1;
         }
 
@@ -1618,13 +1611,13 @@
                             <button id="soundToggleBtn" class="sound-toggle-btn" type="button" role="switch" aria-checked="true" aria-label="Toggle Sound">On</button>
                         </div>
                         <div class="card-back-picker-section">
-                            <div class="card-back-picker-label">Card Back</div>
-                            <select id="cardBackList" class="card-back-select" aria-label="Select Card Back"></select>
+                            <div class="card-back-picker-label">Card Themes</div>
+                            <div id="settingsCardBackPicker"></div>
                         </div>
-                        <div class="card-back-picker-section">
-                            <div class="card-back-picker-label">Card Front</div>
-                            <select id="cardFrontList" class="card-back-select" aria-label="Select Card Front"></select>
+                        <div class="card-back-picker-section" style="margin-top:8px; padding-top:0; border-top:none;">
+                            <div id="settingsCardFrontPicker"></div>
                         </div>
+                        <button id="applyCardThemesBtn" class="settings-apply-button" type="button" style="display:block; margin:12px 0 0 auto; padding:7px 15px; font-size:13px; background:rgba(148,163,184,0.14); color:#d1d5db; border:1px solid rgba(148,163,184,0.42);">Apply Card Themes</button>
                         <div id="sandboxSettingsSection" class="card-back-picker-section" style="display:none; align-items:center; gap:12px;">
                             <div style="flex:1; min-width:0;">
                                 <div class="card-back-picker-label">Local Sandbox</div>
@@ -1673,12 +1666,12 @@
                     <div class="piles">
                         <div class="pile-slot">
                             <div class="pile-label">Draw Deck (<span id="deck-count">0</span>)</div>
-                            <div class="card deck-back" id="draw-deck-card">DECK</div>
+                            <div class="card deck-back" id="draw-deck-card" role="img" aria-label="Draw deck"></div>
                         </div>
                         <div class="pile-slot">
                             <div class="pile-label">Discard Pile</div>
                             <div id="discard-pile">
-                                <div class="card" style="opacity:0.3; cursor:default; font-size:14px;">Empty</div>
+                                <div class="card empty-slot">Empty</div>
                             </div>
                         </div>
                     </div>
@@ -1697,8 +1690,8 @@
                         <div style="font-weight:bold; color:#f1c40f; margin-bottom:10px; font-size:14px;">Select or Drag to Lay Down</div>
                         <div id="inline-slots-container" style="display:flex; flex-wrap:wrap; gap:12px; justify-content:center; align-items:flex-start; margin-bottom:12px;"></div>
                         <div style="display:flex; justify-content:center; gap:10px;">
-                            <button onclick="cancelInlineLaydown()" style="background:#7f8c8d; color:#fff; padding:8px 16px;">Cancel</button>
-                            <button onclick="submitInlineLaydown()" style="background:#2ecc71; padding:8px 16px;">Submit</button>
+                            <button onclick="cancelInlineLaydown()" style="background:#7f8c8d; color:#26302f; padding:8px 16px;">Cancel</button>
+                            <button onclick="submitInlineLaydown()" style="background:#2ecc71; color:#103526; padding:8px 16px;">Submit</button>
                         </div>
                     </div>
 
@@ -1734,7 +1727,7 @@
             <div class="detailed-scores-modal-card">
                 <h3 style="color:#f1c40f; margin-top:0; text-align:center;">📊 Detailed Scores 📊</h3>
                 <div id="crosstable-container"></div>
-                <button onclick="closeDetailedScores()" style="width:100%; padding:12px; background:#e74c3c; color:#fff; font-weight:bold; border-radius:6px; cursor:pointer;">Close</button>
+                <button onclick="closeDetailedScores()" style="width:100%; padding:12px; background:#e74c3c; color:#511913; font-weight:bold; border-radius:6px; cursor:pointer;">Close</button>
             </div>
         </div>
     </div>
@@ -1768,23 +1761,23 @@
 
             <!-- Increment Buttons -->
             <div style="display:flex; gap:10px; justify-content:center; margin-bottom:12px;">
-                <button id="wild-high-btn" style="flex:1; padding:12px; background:#2ecc71; color:#143d30; font-weight:bold; border-radius:6px; cursor:pointer; border:none;">
+                <button id="wild-high-btn" style="flex:1; padding:12px; background:#2ecc71; color:#103526; font-weight:bold; border-radius:6px; cursor:pointer; border:none;">
                     +1 High (Top)
                 </button>
-                <button id="wild-low-btn" style="flex:1; padding:12px; background:#3498db; color:#fff; font-weight:bold; border-radius:6px; cursor:pointer; border:none;">
+                <button id="wild-low-btn" style="flex:1; padding:12px; background:#3498db; color:#123653; font-weight:bold; border-radius:6px; cursor:pointer; border:none;">
                     +1 Low (Bottom)
                 </button>
             </div>
 
             <!-- Submit / Reset / Cancel -->
             <div style="display:flex; gap:8px; justify-content:center;">
-                <button id="wild-reset-btn" style="padding:10px 14px; background:#34495e; color:#ecf0f1; font-weight:bold; border-radius:6px; cursor:pointer; border:none;">
+                <button id="wild-reset-btn" style="padding:10px 14px; background:#34495e; color:#14202b; font-weight:bold; border-radius:6px; cursor:pointer; border:none;">
                     Reset
                 </button>
-                <button id="wild-submit-btn" style="flex:1; padding:10px; background:#f1c40f; color:#1e272e; font-weight:bold; border-radius:6px; cursor:pointer; border:none;">
+                <button id="wild-submit-btn" style="flex:1; padding:10px; background:#f1c40f; color:#574800; font-weight:bold; border-radius:6px; cursor:pointer; border:none;">
                     Confirm Placement
                 </button>
-                <button id="wild-cancel-btn" style="padding:10px 14px; background:#7f8c8d; color:#fff; font-weight:bold; border-radius:6px; cursor:pointer; border:none;">
+                <button id="wild-cancel-btn" style="padding:10px 14px; background:#7f8c8d; color:#26302f; font-weight:bold; border-radius:6px; cursor:pointer; border:none;">
                     Cancel
                 </button>
             </div>
