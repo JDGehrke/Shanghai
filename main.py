@@ -12,17 +12,20 @@ import time
 
 app = FastAPI()
 
+# Sandbox actions always start disabled and can only be enabled from a local client.
+LOCAL_SANDBOX_ENABLED = False
+
 # =============================================================================
 # 0. Time and Round Variables
 # =============================================================================
 CARDS_DEALT = 11
 
 DEAL_MINIGAME_SECONDS = 10
-EVAL_WINDOW_SECONDS = 15
+EVAL_WINDOW_SECONDS = 5
 BUY_WINDOW_SECONDS = 5
 
 SPIN_DURATION_SECONDS = 2.5
-GAME_START_COUNTDOWN_SECONDS = 5
+GAME_START_COUNTDOWN_SECONDS = 3
 NEXT_ROUND_COUNTDOWN_SECONDS = 3
 ROUND_END_PAUSE_SECONDS = 3
 
@@ -42,7 +45,7 @@ TOTAL_ROUNDS = len(ROUND_CONTRACTS)
 
 # BOT VARIABLES
 TARGET_PLAYERS = 4
-BOT_NAME_POOL = ["Thor", "Odin", "Freya"]
+BOT_NAME_POOL = ["Thor", "Odin", "Freya","Tyr"]
 
 # =============================================================================
 # 1. GAME CLASSES & SCORING
@@ -1699,6 +1702,7 @@ async def _reject_ws(websocket: WebSocket, message: str, code: Optional[int] = N
 
 @app.websocket("/ws/{room_id}/{username}")
 async def websocket_endpoint(websocket: WebSocket, room_id: str, username: str):
+    global LOCAL_SANDBOX_ENABLED
     username = (username or "").strip()
     if not username:
         await _reject_ws(websocket, "Please enter a valid name.")
@@ -1784,7 +1788,101 @@ async def websocket_endpoint(websocket: WebSocket, room_id: str, username: str):
             action = json.loads(data)
             action_type = action.get("actionType")
 
-            if action_type == "DEAL_ANIMATION_DONE":
+            if action_type in {"SANDBOX_STATUS", "SANDBOX_TOGGLE", "SANDBOX_HAND", "SANDBOX_START_ROUND"}:
+                host = (websocket.url.hostname or "").lower()
+                peer_host = websocket.client.host if websocket.client else ""
+                is_local_connection = host in {"127.0.0.1", "localhost", "::1"} and (
+                    peer_host in {"127.0.0.1", "::1"} or peer_host.startswith("::ffff:127.")
+                )
+                if not is_local_connection:
+                    await websocket.send_json({"type": "ERROR", "message": "The sandbox is only available on a local connection."})
+                    continue
+
+                if action_type == "SANDBOX_STATUS":
+                    await websocket.send_json({"type": "SANDBOX_STATUS", "enabled": LOCAL_SANDBOX_ENABLED})
+                    continue
+
+                if action_type == "SANDBOX_TOGGLE":
+                    LOCAL_SANDBOX_ENABLED = action.get("enabled") is True
+                    await websocket.send_json({"type": "SANDBOX_STATUS", "enabled": LOCAL_SANDBOX_ENABLED})
+                    continue
+
+                if not LOCAL_SANDBOX_ENABLED:
+                    await websocket.send_json({"type": "ERROR", "message": "The local sandbox is disabled. Turn it on in Settings first."})
+                    continue
+
+                if action_type == "SANDBOX_START_ROUND":
+                    player = room.players.get(username)
+                    round_number = action.get("roundNumber")
+                    if (
+                        not player
+                        or room.status == "WAITING"
+                        or not isinstance(round_number, int)
+                        or round_number not in room.round_contracts
+                    ):
+                        await websocket.send_json({
+                            "type": "ERROR",
+                            "message": f"Choose a round from 1 to {room.max_rounds} while a game is active.",
+                        })
+                        continue
+
+                    if room._bot_task and not room._bot_task.done():
+                        room._bot_task.cancel()
+                        room._bot_task = None
+                    for name, game_player in room.players.items():
+                        history = list(room.score_history.get(name, []))[:round_number - 1]
+                        room.score_history[name] = history
+                        game_player.score = sum(history)
+                    room.round_winners = {
+                        completed_round: winner
+                        for completed_round, winner in room.round_winners.items()
+                        if completed_round < round_number
+                    }
+                    room.current_round = round_number
+                    room.round_summary = None
+                    room.round_winner = None
+                    room.status = "DEALING"
+                    room.start_game()
+                    await room.broadcast_state()
+                    continue
+
+                player = room.players.get(username)
+                raw_cards = action.get("cards")
+                mode = action.get("mode", "give")
+                if not player or room.status != "PLAYING" or mode not in {"give", "set"} or not isinstance(raw_cards, list):
+                    await websocket.send_json({"type": "ERROR", "message": "Sandbox cards can only be changed for your hand during a game."})
+                    continue
+
+                sandbox_cards = []
+                valid_values = set(RANKS) | {"Joker"}
+                valid_suits = set(SUITS) | {"Joker"}
+                for raw_card in raw_cards:
+                    if not isinstance(raw_card, dict):
+                        sandbox_cards = []
+                        break
+                    value = str(raw_card.get("value", "")).strip()
+                    suit = str(raw_card.get("suit", "")).strip()
+                    if value == "10":
+                        value = "T"
+                    if value.lower() == "joker":
+                        value, suit = "Joker", "Joker"
+                    if value not in valid_values or suit not in valid_suits:
+                        sandbox_cards = []
+                        break
+                    sandbox_cards.append(Card(value, suit))
+
+                if len(sandbox_cards) != len(raw_cards):
+                    await websocket.send_json({
+                        "type": "ERROR",
+                        "message": "Use cards like {value: '10', suit: '♠'}; valid values are 2–A or Joker.",
+                    })
+                    continue
+
+                player.hand = (player.hand if mode == "give" else []) + sandbox_cards
+                player.has_drawn = True
+                await room.broadcast_state()
+
+            elif action_type == "DEAL_ANIMATION_DONE":
                 deal_seq = action.get("dealSeq")
                 if (
                     room.status == "PLAYING"
@@ -2191,12 +2289,22 @@ async def websocket_endpoint(websocket: WebSocket, room_id: str, username: str):
 
                 target_meld = target_player.table[meld_index]
                 meld_type = target_meld["type"]
-                combined_cards = list(target_meld["cards"]) + cards_to_play
+                existing_cards = list(target_meld["cards"])
+                reclaimed_wilds = MeldValidator.extract_reclaimed_wilds(
+                    existing_cards=existing_cards,
+                    played_cards=cards_to_play,
+                    meld_type=meld_type,
+                )
+
+                updated_cards = existing_cards + cards_to_play
+                if reclaimed_wilds:
+                    reclaimed_ids = {id(card) for card in reclaimed_wilds}
+                    updated_cards = [card for card in updated_cards if id(card) not in reclaimed_ids]
 
                 is_valid_play = (
-                    MeldValidator.validate_set(combined_cards,allow_wild_majority=True,existing_cards=target_meld["cards"])
+                    MeldValidator.validate_set(updated_cards,allow_wild_majority=True,existing_cards=existing_cards)
                     if meld_type == "Set"
-                    else MeldValidator.validate_run(combined_cards, allow_wild_majority=True)
+                    else MeldValidator.validate_run(updated_cards, allow_wild_majority=True)
                 )
 
                 if not is_valid_play:
@@ -2206,23 +2314,6 @@ async def websocket_endpoint(websocket: WebSocket, room_id: str, username: str):
                         "message": f"Invalid addition to {target_player_name}'s {meld_type}!",
                     })
                     continue
-
-                reclaimed_wilds = MeldValidator.extract_reclaimed_wilds(
-                    existing_cards=target_meld["cards"],
-                    played_cards=cards_to_play,
-                    meld_type=meld_type,
-                )
-
-                updated_cards = list(target_meld["cards"]) + cards_to_play
-                for w_card in reclaimed_wilds:
-                    for i, c in enumerate(updated_cards):
-                        if c is w_card:
-                            updated_cards.pop(i)
-                            break
-
-                if reclaimed_wilds and not MeldValidator.validate_run(updated_cards, allow_wild_majority=True):
-                    updated_cards.extend(reclaimed_wilds)
-                    reclaimed_wilds = []
 
                 player.hand.extend(reclaimed_wilds)
                 target_meld["cards"] = MeldValidator.sort_meld(

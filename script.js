@@ -248,10 +248,22 @@ function applyCardBackTheme(slug) {
     });
 
     document.querySelectorAll("select[data-card-back-select], #cardBackList, #lobbyCardBackSelect").forEach(selectEl => {
-        if (selectEl.tagName === "SELECT" && selectEl.value !== matched.slug) {
-            selectEl.value = matched.slug;
-        }
+        updateThemeSelectHighlight(selectEl, themes, matched.slug, formatCardBackLabel);
     });
+}
+
+function updateThemeSelectHighlight(selectEl, themes, selectedSlug, labelFormatter) {
+    if (!selectEl || selectEl.tagName !== "SELECT") return;
+    Array.from(selectEl.options).forEach((option) => {
+        const theme = themes.find(item => item.slug === option.value);
+        if (!theme) return;
+        const isSelected = option.value === selectedSlug;
+        option.textContent = `${isSelected ? "✓ " : ""}${labelFormatter(theme)}`;
+        option.selected = isSelected;
+        option.style.fontWeight = isSelected ? "800" : "600";
+        option.style.color = isSelected ? "#143d30" : "#fff";
+    });
+    selectEl.value = selectedSlug;
 }
 
 function clearSavedCardBackStorage(playerName = "") {
@@ -321,12 +333,14 @@ function renderCardBackList(container) {
         container.dataset.cardBackSelect = "true";
         container.innerHTML = "";
 
-        themes.forEach(theme => {
+        [...themes]
+            .sort((a, b) => formatCardBackLabel(a).localeCompare(formatCardBackLabel(b), undefined, { sensitivity: "base" }))
+            .forEach(theme => {
             const opt = document.createElement("option");
             opt.value = theme.slug;
             opt.textContent = formatCardBackLabel(theme);
             container.appendChild(opt);
-        });
+            });
 
         container.addEventListener("change", () => applyCardBackTheme(container.value));
     } else {
@@ -630,9 +644,7 @@ function applyCardFrontTheme(slug) {
     });
 
     document.querySelectorAll("select[data-card-front-select], #cardFrontList, #lobbyCardFrontSelect").forEach(selectEl => {
-        if (selectEl.tagName === "SELECT" && selectEl.value !== matched.slug) {
-            selectEl.value = matched.slug;
-        }
+        updateThemeSelectHighlight(selectEl, themes, matched.slug, formatCardFrontLabel);
     });
 
     const labelEl = document.getElementById("lobbyCardFrontLabel");
@@ -689,12 +701,14 @@ function renderCardFrontList(container) {
         container.dataset.cardFrontSelect = "true";
         container.innerHTML = "";
 
-        themes.forEach(theme => {
+        [...themes]
+            .sort((a, b) => formatCardFrontLabel(a).localeCompare(formatCardFrontLabel(b), undefined, { sensitivity: "base" }))
+            .forEach(theme => {
             const opt = document.createElement("option");
             opt.value = theme.slug;
             opt.textContent = formatCardFrontLabel(theme);
             container.appendChild(opt);
-        });
+            });
 
         container.addEventListener("change", () => applyCardFrontTheme(container.value));
     } else {
@@ -885,6 +899,7 @@ function openCardSettingsModal() {
     closeGameInfoModal();
     const overlay = document.getElementById("cardSettingsOverlay");
     if (overlay) overlay.style.display = "block";
+    if (isLocalHost) sendAction("SANDBOX_STATUS");
 }
 
 function closeCardSettingsModal() {
@@ -901,9 +916,22 @@ document.addEventListener("DOMContentLoaded", () => {
     const closeSettingsBtn = document.getElementById("closeCardSettingsBtn");
     const settingsOverlay = document.getElementById("cardSettingsOverlay");
     const soundToggleBtn = document.getElementById("soundToggleBtn");
+    const sandboxSection = document.getElementById("sandboxSettingsSection");
+    const sandboxToggleBtn = document.getElementById("sandboxSettingsToggle");
+    if (sandboxSection) sandboxSection.style.display = isLocalHost ? "flex" : "none";
+
+    if (sandboxToggleBtn) {
+        sandboxToggleBtn.addEventListener("click", () => {
+            sendAction("SANDBOX_TOGGLE", { enabled: !localSandboxEnabled });
+        });
+    }
 
     if (infoBtn) {
         infoBtn.addEventListener("click", () => {
+            if (infoOverlay && infoOverlay.style.display !== "none") {
+                closeGameInfoModal();
+                return;
+            }
             closeCardSettingsModal();
             openGameInfoModal(lastKnownState);
         });
@@ -915,7 +943,15 @@ document.addEventListener("DOMContentLoaded", () => {
         });
     }
 
-    if (settingsBtn) settingsBtn.addEventListener("click", openCardSettingsModal);
+    if (settingsBtn) {
+        settingsBtn.addEventListener("click", () => {
+            if (settingsOverlay && settingsOverlay.style.display !== "none") {
+                closeCardSettingsModal();
+                return;
+            }
+            openCardSettingsModal();
+        });
+    }
     if (closeSettingsBtn) closeSettingsBtn.addEventListener("click", closeCardSettingsModal);
     if (settingsOverlay) {
         settingsOverlay.addEventListener("click", (e) => {
@@ -1649,6 +1685,7 @@ function resetDiscardPilePreview() {
     discardSpreadScrollOffset = 0;
     lastSyncedPileTop = null;
     lastSeenPileTopKey = null;
+    discardHistoryDealSeq = null;
     if (discardLongPressTimer) {
         clearTimeout(discardLongPressTimer);
         discardLongPressTimer = null;
@@ -1660,6 +1697,7 @@ const MAX_DISCARD_STACK = 30;
 const MAX_DISCARD_HISTORY = 15;
 let discardStack = [];
 let prevDiscardPileTopForStack = null;
+let discardHistoryDealSeq = null;
 
 function cloneDiscardCard(card) {
     if (!card || card.value === undefined || card.suit === undefined) return null;
@@ -1687,6 +1725,15 @@ function popDiscardStackCard() {
 function syncDiscardHistoryWithState(state) {
     if (!state || state.status !== "PLAYING") return;
 
+    const dealSeq = state.deal_seq ?? state.deal_minigame?.seq ?? null;
+    let isNewDealSequence = false;
+    if (dealSeq !== null && discardHistoryDealSeq !== dealSeq) {
+        discardStack = [];
+        discardHistory = [];
+        discardHistoryDealSeq = dealSeq;
+        isNewDealSequence = true;
+    }
+
     const pileList = extractDiscardPileList(state);
     if (pileList) {
         discardStack = pileList
@@ -1707,8 +1754,7 @@ function syncDiscardHistoryWithState(state) {
     const evKind = ev?.kind || ev?.type || "";
     const isInitialSeedWithoutDiscardEvent =
         discardStack.length === 0 &&
-        prevCardCountsForAnim.size === 0 &&
-        evKind !== "DISCARD";
+        (isNewDealSequence || evKind !== "DISCARD");
 
     if (isInitialSeedWithoutDiscardEvent) {
         pushDiscardStackCard(state.pile_top);
@@ -2580,6 +2626,7 @@ function toggleCardSelection(cardEl, index) {
 
     // If "+ New Group" was armed with no cards selected yet, start a new group with this card
     if (pendingNewGroup && instKey) {
+        clearNewCardHighlights();
         pendingNewGroup = false;
         for (const grp of handGroups) {
             const existingIdx = grp.indexOf(instKey);
@@ -2623,6 +2670,7 @@ function handleNewGroupAction() {
             }
         }
         if (keysToMove.length > 0) {
+            clearNewCardHighlights();
             for (const grp of handGroups) {
                 for (let i = grp.length - 1; i >= 0; i--) {
                     if (keysToMove.includes(grp[i])) {
@@ -2954,6 +3002,7 @@ function reorderHandGroupsAtSlot(fromGroupIdx, slotIndex) {
 
     if (otherOrigIndices.length === 0) return;
 
+    clearNewCardHighlights();
     const clampedSlot = Math.max(0, Math.min(slotIndex ?? otherOrigIndices.length, otherOrigIndices.length));
     const [movedGroup] = handGroups.splice(fromGroupIdx, 1);
 
@@ -3003,6 +3052,7 @@ function reorderHandGroups(fromGroupIdx, toGroupIdx) {
         toGroupIdx >= handGroups.length
     ) return;
 
+    clearNewCardHighlights();
     const [movedGroup] = handGroups.splice(fromGroupIdx, 1);
     handGroups.splice(toGroupIdx, 0, movedGroup);
 
@@ -3049,15 +3099,23 @@ function moveCardToGroup(cardKeysToMove, targetGroupIndex, insertAtIndex = null)
     const hand = lastKnownState.players[myName].hand || [];
     if (hand.length === 0) return;
 
+    clearNewCardHighlights();
     syncHandGroupsWithHand(hand);
     const moveSet = new Set(keysList);
+    const targetGroup = handGroups[targetGroupIndex] || null;
+    const groupsBeforeTarget = handGroups
+        .slice(0, Math.max(0, targetGroupIndex))
+        .filter((grp) => grp.some((key) => !moveSet.has(key)))
+        .length;
 
     for (let g = 0; g < handGroups.length; g++) {
         handGroups[g] = handGroups[g].filter((k) => !moveSet.has(k));
     }
 
     const nonEmptyGroups = handGroups.filter((grp) => grp.length > 0);
-    const clampedTarget = Math.max(0, Math.min(targetGroupIndex, nonEmptyGroups.length));
+    const survivingTargetIndex = targetGroup ? nonEmptyGroups.indexOf(targetGroup) : -1;
+    const intendedTargetIndex = survivingTargetIndex >= 0 ? survivingTargetIndex : groupsBeforeTarget;
+    const clampedTarget = Math.max(0, Math.min(intendedTargetIndex, nonEmptyGroups.length));
 
     if (!nonEmptyGroups[clampedTarget]) {
         nonEmptyGroups.splice(clampedTarget, 0, []);
@@ -3171,6 +3229,7 @@ function splitHandGroupAt(groupIdx, splitIndex) {
     const leftPart = targetGroup.slice(0, splitIndex);
     const rightPart = targetGroup.slice(splitIndex);
 
+    clearNewCardHighlights();
     handGroups.splice(groupIdx, 1, leftPart, rightPart);
 
     const keyToCard = new Map();
@@ -3384,6 +3443,7 @@ function mergeHandGroups(sourceGroupIdx, targetGroupIdx) {
     const targetGroup = handGroups[targetGroupIdx];
     if (!Array.isArray(sourceGroup) || !Array.isArray(targetGroup)) return;
 
+    clearNewCardHighlights();
     const mergedTarget = [...targetGroup, ...sourceGroup];
     const nextGroups = [];
 
@@ -4204,7 +4264,7 @@ async function playSelectedOnMeld(targetPlayer, meldIndex) {
     if (cardsToPlay.length === 0) return;
 
     let wild_placements = [];
-    if (targetMeld && targetMeld.type === "Run") {
+    if (targetMeld && targetMeld.type === "Run" && cardsToPlay.some(isWildCard)) {
         const resultingRun = simulateRunAfterReclaim(targetMeld.cards || [], cardsToPlay);
         const chosen = await resolveWildPlacementsForRun(resultingRun, `Adding to ${targetPlayer}'s Run`);
         if (chosen === null) return;
@@ -4413,6 +4473,7 @@ function connect() {
     ws = new WebSocket(wsUrl);
 
     ws.onopen = () => {
+        if (isLocalHost) sendAction("SANDBOX_STATUS");
         if (preserveCardBackOnNextConnect) {
             const activeSlug = getSavedCardBackSlug(candidateName);
             if (activeSlug && typeof sendAction === "function") {
@@ -4436,6 +4497,11 @@ function connect() {
     ws.onmessage = (event) => {
         try {
             const data = JSON.parse(event.data);
+            if (data.type === "SANDBOX_STATUS") {
+                localSandboxEnabled = data.enabled === true;
+                updateSandboxSettingsControl();
+                return;
+            }
             if (data.type === "NEW_LOBBY_READY") {
                 return;
             }
@@ -4519,6 +4585,24 @@ function connect() {
     };
 }
 
+let localSandboxEnabled = false;
+
+function updateSandboxSettingsControl() {
+    const toggleBtn = document.getElementById("sandboxSettingsToggle");
+    const statusEl = document.getElementById("sandboxSettingsStatus");
+    if (toggleBtn) {
+        toggleBtn.textContent = localSandboxEnabled ? "On" : "Off";
+        toggleBtn.setAttribute("aria-checked", String(localSandboxEnabled));
+        toggleBtn.style.background = localSandboxEnabled ? "#2ecc71" : "#34423c";
+        toggleBtn.style.color = localSandboxEnabled ? "#10241b" : "#e8f3ef";
+    }
+    if (statusEl) {
+        statusEl.textContent = localSandboxEnabled
+            ? "Enabled for this local server session. Console: shanghaiSandbox.give(...), setHand(...), or startRound(3)."
+            : "Off. Turn on to allow local console card injection.";
+    }
+}
+
 function sendAction(actionType, extraData = {}) {
     getAudioContext();
     if (!ws || ws.readyState !== WebSocket.OPEN) {
@@ -4533,6 +4617,26 @@ function sendAction(actionType, extraData = {}) {
         ...extraData
     };
     ws.send(JSON.stringify(action));
+}
+
+// Local-only helpers for reproducing card edge cases. The server independently
+// verifies that this WebSocket connection is local before accepting sandbox actions.
+if (isLocalHost) {
+    window.shanghaiSandbox = Object.freeze({
+        give(cards) {
+            if (!Array.isArray(cards)) throw new TypeError("give(cards) expects an array of { value, suit } cards.");
+            sendAction("SANDBOX_HAND", { mode: "give", cards });
+        },
+        setHand(cards) {
+            if (!Array.isArray(cards)) throw new TypeError("setHand(cards) expects an array of { value, suit } cards.");
+            sendAction("SANDBOX_HAND", { mode: "set", cards });
+        },
+        startRound(roundNumber) {
+            if (!Number.isInteger(roundNumber)) throw new TypeError("startRound(roundNumber) expects an integer round number.");
+            if (!localSandboxEnabled) throw new Error("Turn on Local Sandbox in Settings first.");
+            sendAction("SANDBOX_START_ROUND", { roundNumber });
+        }
+    });
 }
 
 function canDiscardNow(isMyTurn) {
@@ -4612,7 +4716,7 @@ function renderRoundEndScreen(state) {
         playLayDownCheer();
     }
 
-    if (titleEl) titleEl.innerText = isGameOver ? "🏆 Game Over - Final Standings!" : `Round ${summary.round_number} Complete!`;
+    if (titleEl) titleEl.innerText = isGameOver ? "🏆 Game Over - Final Standings 🏆" : `Round ${summary.round_number} Complete!`;
     if (subtitleEl) subtitleEl.innerText = isGameOver ? "All rounds finished. Check out the final scores!" : `${summary.winner} went out! Tallying scores...`;
 
     if (readyListEl && state.players) {
@@ -4645,14 +4749,14 @@ function renderRoundEndScreen(state) {
         buttonsContainer.innerHTML = "";
 
         const detailedBtn = document.createElement("button");
-        detailedBtn.innerText = "See Detailed Scores";
+        detailedBtn.innerText = "Detailed Scores";
         detailedBtn.style.cssText = "flex:1; padding:14px; font-size:15px; background:#3498db; color:#fff; font-weight:bold; border-radius:6px; cursor:pointer;";
         detailedBtn.onclick = openDetailedScoresModal;
         buttonsContainer.appendChild(detailedBtn);
 
         if (isGameOver) {
             const newGameBtn = document.createElement("button");
-            newGameBtn.innerText = "Start New Game";
+            newGameBtn.innerText = "New Game";
             newGameBtn.style.cssText = "flex:1; padding:14px; font-size:15px; background:#e74c3c; color:#fff; font-weight:bold; border-radius:6px; cursor:pointer;";
             newGameBtn.onclick = startNewGameLobby;
             buttonsContainer.appendChild(newGameBtn);
@@ -4663,7 +4767,7 @@ function renderRoundEndScreen(state) {
             const readyNextBtn = document.createElement("button");
             readyNextBtn.id = "next-round-btn";
             readyNextBtn.innerText = amIReady ? "Ready ✓ (Click to Cancel)" : `Ready for Round ${summary.round_number + 1}`;
-            readyNextBtn.style.cssText = `flex:1; padding:14px; font-size:15px; background:${amIReady ? "#e67e22" : "#2ecc71"}; color:${amIReady ? "#fff" : "#143d30"}; font-weight:bold; border-radius:6px; cursor:pointer;`;
+            readyNextBtn.style.cssText = `flex:1; padding:14px; font-size:15px; background:${amIReady ? "#e74c3c" : "#2ecc71"}; color:${amIReady ? "#fff" : "#143d30"}; font-weight:bold; border-radius:6px; cursor:pointer;`;
             readyNextBtn.onclick = () => sendAction("NEXT_ROUND", { totalRounds: totalRounds });
             buttonsContainer.appendChild(readyNextBtn);
         }
@@ -4829,7 +4933,7 @@ function openDetailedScoresModal() {
 
     let headerRoundCells = "";
     for (let r = 1; r <= numRounds; r++) {
-        headerRoundCells += `<th style="padding:10px; text-align:center;">R${r}</th>`;
+        headerRoundCells += `<th class="score-round-heading">R${r}</th>`;
     }
 
     const roundMins = [];
@@ -4839,37 +4943,31 @@ function openDetailedScoresModal() {
             .filter(v => typeof v === "number" && Number.isFinite(v));
         roundMins.push(roundScores.length ? Math.min(...roundScores) : null);
     }
+    const roundColumnWidth = numRounds > 0 ? ((57 / numRounds).toFixed(3)) : "0";
 
     let html = `
-        <div style="display:flex; flex-direction:column; gap:6px; width:100%; color:#fff; font-size:14px;">
-            <div style="display:flex; align-items:center; gap:12px;">
-                <div style="width:38px; flex:0 0 38px; text-align:right; font-weight:800; font-size:15px; color:rgba(248, 250, 252, 0.65);"></div>
-                <table style="flex:1; min-width:0; border-collapse:collapse; table-layout:fixed; background:rgba(255, 255, 255, 0.08); border-bottom:2px solid #f1c40f; border-radius:8px; overflow:hidden;">
-                    <colgroup>
-                        <col style="width:45%;">
-                        ${Array.from({ length: numRounds }, () => `<col>`).join("")}
-                        <col style="width:18%;">
-                    </colgroup>
-                    <thead>
-                        <tr>
-                            <th style="padding:10px 14px; text-align:left;">Player</th>
-                            ${headerRoundCells}
-                            <th style="padding:10px 14px; text-align:right; color:#f1c40f;">Total</th>
-                        </tr>
-                    </thead>
-                </table>
-            </div>
+        <table class="detailed-scores-table">
+            <colgroup>
+                <col style="width:4%;">
+                <col style="width:23%;">
+                ${Array.from({ length: numRounds }, () => `<col style="width:${roundColumnWidth}%;">`).join("")}
+                <col style="width:16%;">
+            </colgroup>
+            <thead>
+                <tr>
+                    <th>#</th>
+                    <th class="score-player">Player</th>
+                    ${headerRoundCells}
+                    <th>Total</th>
+                </tr>
+            </thead>
+            <tbody>
     `;
 
     sortedStandings.forEach((entry, idx) => {
         const isCurrentPlayer = entry.name === myName;
         const playerHistory = history[entry.name] || [];
         const rankColor = isCurrentPlayer ? "#f8fafc" : "rgba(248, 250, 252, 0.65)";
-        const rowBg = isCurrentPlayer ? "rgba(248, 250, 252, 0.14)" : "rgba(255, 255, 255, 0.05)";
-        const rowBorder = isCurrentPlayer ? "1px solid rgba(248, 250, 252, 0.36)" : "1px solid transparent";
-        const rowShadow = isCurrentPlayer
-            ? "inset 3px 0 0 rgba(248, 250, 252, 0.85), 0 0 12px rgba(248, 250, 252, 0.08)"
-            : "none";
         const playerLabel = isCurrentPlayer ? `${entry.name} (You)` : entry.name;
 
         let roundCells = "";
@@ -4882,37 +4980,20 @@ function openDetailedScoresModal() {
                 ? outPlayer === entry.name
                 : (typeof pts === "number" && roundMin !== null && pts === roundMin);
 
-            const cellStyle = wonThisRound
-                ? "padding:10px; text-align:center; color:#f1c40f; font-weight:800;"
-                : "padding:10px; text-align:center;";
-
-            roundCells += `<td style="${cellStyle}">${pts}</td>`;
+            roundCells += `<td${wonThisRound ? ' class="score-round-winner"' : ""}>${pts}</td>`;
         }
 
         html += `
-            <div style="display:flex; align-items:center; gap:12px;">
-                <div style="width:38px; flex:0 0 38px; text-align:right; font-weight:800; font-size:16px; color:${rankColor};">#${idx + 1}</div>
-                <div style="flex:1; min-width:0; background:${rowBg}; border:${rowBorder}; box-shadow:${rowShadow}; border-radius:8px; overflow:hidden;">
-                    <table style="width:100%; border-collapse:collapse; table-layout:fixed; background:transparent;">
-                        <colgroup>
-                            <col style="width:45%;">
-                            ${Array.from({ length: numRounds }, () => `<col>`).join("")}
-                            <col style="width:18%;">
-                        </colgroup>
-                        <tbody>
-                            <tr>
-                                <td style="padding:10px 14px; text-align:left; font-weight:bold;">${playerLabel}</td>
-                                ${roundCells}
-                                <td style="padding:10px 14px; text-align:right; font-weight:bold; color:#2ecc71;">${entry.new_score}</td>
-                            </tr>
-                        </tbody>
-                    </table>
-                </div>
-            </div>
+            <tr class="${isCurrentPlayer ? "score-current-row" : ""}">
+                <td class="score-rank" style="color:${rankColor};">#${idx + 1}</td>
+                <td class="score-player" title="${playerLabel}">${playerLabel}</td>
+                ${roundCells}
+                <td class="score-total">${entry.new_score}</td>
+            </tr>
         `;
     });
 
-    html += `</div>`;
+    html += `</tbody></table>`;
     container.innerHTML = html;
     modal.style.display = "flex";
 }
@@ -5485,7 +5566,7 @@ function renderGame(state, options = {}) {
             if (lobbyMuteBtn) lobbyMuteBtn.style.display = "";
             if (amIReady) {
                 readyBtn.innerText = "Not Ready (Click to Cancel)";
-                readyBtn.style.background = "#e67e22";
+                readyBtn.style.background = "#e74c3c";
             } else {
                 readyBtn.innerText = "I'm Ready";
                 readyBtn.style.background = "#2ecc71";
@@ -5921,8 +6002,8 @@ function renderGame(state, options = {}) {
             turnBanner.className = "turn-banner shanghai-active";
             turnBanner.innerText = `⚡ ${shanghaiState.callerId} called Shanghai!`;
         } else if (isRoundOutPause && roundWinner) {
-            turnBanner.className = "turn-banner";
-            turnBanner.innerText = `🏁 ${roundWinner} WENT OUT!`;
+            turnBanner.className = "turn-banner round-out-banner";
+            turnBanner.innerText = `${roundWinner} WENT OUT`;
         } else if (isDealVisualPhase) {
             turnBanner.className = "turn-banner waiting-turn";
             turnBanner.innerText = `${dealerName} is dealing...`;
@@ -6490,8 +6571,8 @@ function renderGame(state, options = {}) {
             buyBtn.disabled = true;
             buyBtn.classList.add("buy-btn-disabled");
         } else {
-            buyBtn.innerText = amIInterested ? "🚩 Interested! (Click to Unflag)" : "🚩 Interested in Buying";
-            buyBtn.style.background = amIInterested ? "#e67e22" : "#f1c40f";
+            buyBtn.innerText = amIInterested ? "Interested! (Click to Unflag)" : "Interested in Buying 🚩";
+            buyBtn.style.background = amIInterested ? "#e74c3c" : "#f1c40f";
             buyBtn.style.color = amIInterested ? "#fff" : "#143d30";
             buyBtn.onclick = () => sendAction("TOGGLE_BUY_INTEREST");
         }
@@ -6576,7 +6657,7 @@ function renderGame(state, options = {}) {
             const actionBtn = document.createElement("button");
 
             if (!myData.has_laid_down) {
-                actionBtn.innerText = "Lay Down Contract";
+                actionBtn.innerText = "Lay Down";
                 actionBtn.onclick = startInlineLaydown;
             } else {
                 if (!isTablePlayActive) {
@@ -7200,6 +7281,7 @@ function renderGame(state, options = {}) {
                         }
                     });
 
+                    clearNewCardHighlights();
                     myData.hand = fullReorderedHand;
                     window._pendingReorderHand = fullReorderedHand.map(c => ({ value: c.value, suit: c.suit }));
                     window._pendingReorderUntil = Date.now() + 1500;

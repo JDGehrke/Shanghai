@@ -350,6 +350,11 @@
             font-weight: 700;
             cursor: pointer;
         }
+        .card-back-select option:checked {
+            background: #f1c40f;
+            color: #143d30;
+            font-weight: 800;
+        }
         /* END Card-Back Themes */
 
         
@@ -434,6 +439,19 @@
             border: 1px solid rgba(241, 196, 15, 0.45);
         }
 
+        .turn-banner.shanghai-active {
+            background: #111;
+            color: #f1c40f;
+            border: 1px solid #f1c40f;
+        }
+
+        .turn-banner.round-out-banner {
+            background: #c0392b;
+            color: #fff;
+            border: 1px solid #ff8175;
+            box-shadow: 0 3px 12px rgba(192, 57, 43, 0.42);
+        }
+
         .turn-status-stack {
             position: relative;
             display: flex;
@@ -444,7 +462,7 @@
 
         .buy-window-timer-pill {
             position: absolute;
-            top: calc(100% - 7px);
+            top: calc(100% + 2px);
             left: 50%;
             z-index: 1;
             display: inline-flex;
@@ -501,6 +519,101 @@
             width: 22px;
             height: 22px;
             overflow: visible;
+        }
+
+        .detailed-scores-modal-card {
+            display: flex;
+            flex-direction: column;
+            width: min(1120px, 96vw);
+            max-height: 92vh;
+            padding: 18px;
+            border: 2px solid #f1c40f;
+            border-radius: 12px;
+            background: rgba(15, 20, 24, 0.97);
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.7);
+        }
+
+        #crosstable-container {
+            min-width: 0;
+            max-height: 68vh;
+            overflow: auto;
+            margin: 12px 0 16px;
+            scrollbar-color: rgba(241, 196, 15, 0.6) rgba(255, 255, 255, 0.08);
+        }
+
+        .detailed-scores-table {
+            width: 100%;
+            min-width: 820px;
+            border-collapse: separate;
+            border-spacing: 0 6px;
+            table-layout: fixed;
+            color: #fff;
+            font-size: 13px;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .detailed-scores-table th,
+        .detailed-scores-table td {
+            padding: 9px 5px;
+            text-align: center;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .detailed-scores-table thead th {
+            background: rgba(255, 255, 255, 0.08);
+            font-weight: 800;
+        }
+
+        .detailed-scores-table thead th:first-child {
+            border-radius: 9px 0 0 9px;
+        }
+
+        .detailed-scores-table thead th:last-child {
+            border-radius: 0 9px 9px 0;
+            color: #f1c40f;
+        }
+
+        .detailed-scores-table .score-rank {
+            color: rgba(248, 250, 252, 0.65);
+            font-weight: 800;
+        }
+
+        .detailed-scores-table .score-player {
+            text-align: left;
+            padding-left: 12px;
+            font-weight: 800;
+        }
+
+        .detailed-scores-table .score-round-winner {
+            color: #f1c40f;
+            font-weight: 800;
+        }
+
+        .detailed-scores-table .score-total {
+            color: #2ecc71;
+            font-weight: 800;
+        }
+
+        .detailed-scores-table tbody td {
+            background: rgba(255, 255, 255, 0.05);
+        }
+
+        .detailed-scores-table tbody tr.score-current-row td {
+            background: rgba(248, 250, 252, 0.14);
+            border-top: 1px solid rgba(248, 250, 252, 0.36);
+            border-bottom: 1px solid rgba(248, 250, 252, 0.36);
+        }
+
+        .detailed-scores-table tbody tr.score-current-row td:first-child {
+            border-left: 3px solid rgba(248, 250, 252, 0.85);
+            border-radius: 8px 0 0 8px;
+        }
+
+        .detailed-scores-table tbody tr.score-current-row td:last-child {
+            border-right: 1px solid rgba(248, 250, 252, 0.36);
+            border-radius: 0 8px 8px 0;
         }
 
         .window-countdown-pill {
@@ -1285,6 +1398,20 @@
             border-color: rgba(241, 196, 15, 0.75);
         }
 
+        .out-stamp.stamp-shanghai,
+        .out-stamp.stamp-shanghai-penalty {
+            color: #f1c40f;
+            border-color: #f1c40f;
+            background: rgba(12, 12, 12, 0.94);
+            text-shadow: 0 1px 5px rgba(241, 196, 15, 0.4);
+            box-shadow: 0 5px 18px rgba(0, 0, 0, 0.65), inset 0 0 10px rgba(241, 196, 15, 0.2);
+        }
+
+        .out-stamp.stamp-shanghai::after,
+        .out-stamp.stamp-shanghai-penalty::after {
+            border-color: rgba(241, 196, 15, 0.72);
+        }
+
         .out-stamp.hand-zone-stamp.stamp-down-and-out {
             font-size: 30px;
             letter-spacing: 4px;
@@ -1498,6 +1625,13 @@
                             <div class="card-back-picker-label">Card Front</div>
                             <select id="cardFrontList" class="card-back-select" aria-label="Select Card Front"></select>
                         </div>
+                        <div id="sandboxSettingsSection" class="card-back-picker-section" style="display:none; align-items:center; gap:12px;">
+                            <div style="flex:1; min-width:0;">
+                                <div class="card-back-picker-label">Local Sandbox</div>
+                                <div id="sandboxSettingsStatus" style="margin-top:3px; color:#aebbb5; font-size:12px; line-height:1.4;">Off</div>
+                            </div>
+                            <button id="sandboxSettingsToggle" class="sound-toggle-btn" type="button" role="switch" aria-checked="false">Off</button>
+                        </div>
                         <div style="margin-top:16px; padding-top:12px; border-top:1px solid rgba(255,255,255,0.14); color:#d6dfda; font-size:12px; line-height:1.7;">
                             <div style="margin-bottom:5px; color:#f1c40f; font-size:11px; font-weight:800; letter-spacing:0.7px; text-transform:uppercase;">Credits &amp; Special Thanks</div>
                             <div><strong style="color:#fff;">Developer:</strong> Jordan</div>
@@ -1597,9 +1731,9 @@
 
         <!-- Detailed Scores Cross-Table Modal -->
         <div id="detailed-scores-modal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.8); z-index:1000; justify-content:center; align-items:center;">
-            <div style="background:#1e272e; padding:24px; border-radius:12px; border:2px solid #f1c40f; max-width:700px; width:90%; box-shadow:0 8px 32px rgba(0,0,0,0.7);">
+            <div class="detailed-scores-modal-card">
                 <h3 style="color:#f1c40f; margin-top:0; text-align:center;">📊 Detailed Scores 📊</h3>
-                <div id="crosstable-container" style="overflow-x:auto; margin:20px 0;"></div>
+                <div id="crosstable-container"></div>
                 <button onclick="closeDetailedScores()" style="width:100%; padding:12px; background:#e74c3c; color:#fff; font-weight:bold; border-radius:6px; cursor:pointer;">Close</button>
             </div>
         </div>
