@@ -144,18 +144,27 @@
       color: var(--card-front-ink-red, #c62828);
     }
 
+    .playing-card.joker-card {
+      justify-content: flex-start;
+      color: var(--card-front-ink-joker, var(--card-front-ink-black, #18201d));
+    }
+
     .playing-card.wild {
       background: var(--card-front-wild-bg, linear-gradient(170deg, #fffdf2 0%, #fae79c 100%));
       border: 2px solid var(--card-front-wild-border, #e1b12c);
+      color: var(--card-front-wild-ink-black, var(--card-front-ink-black, #18201d));
     }
 
     .playing-card.wild::before {
       border-color: var(--card-front-wild-frame, rgba(212, 160, 23, 0.45));
     }
 
-    .playing-card.joker-card {
-      justify-content: flex-start;
-      color: var(--card-front-ink-joker, var(--card-front-ink-black, #18201d));
+    .playing-card.wild.red {
+      color: var(--card-front-wild-ink-red, var(--card-front-ink-red, #c62828));
+    }
+
+    .playing-card.wild.joker-card {
+      color: var(--card-front-wild-ink-joker, var(--card-front-wild-ink-black, var(--card-front-ink-joker, var(--card-front-ink-black, #18201d))));
     }
 
     .card-corner-tl,
@@ -217,7 +226,6 @@
 </head>
 <body data-card-front="classic-default">
   <div class="status-bar">
-    <span>Active theme: <span id="activeSlug" class="status-pill">classic-default</span></span>
     <span>Loaded themes: <span id="themeCount" class="status-pill">0</span></span>
     <button id="copyChunkBtn" class="copy-btn" type="button">Copy Drop-In Chunk</button>
   </div>
@@ -301,201 +309,410 @@
         wildFrame: "rgba(212, 160, 23, 0.45)"
       },
       {
-        slug: "vintage-parchment",
-        label: "Vintage Parchment",
-        bg: "#f4ebd6",
-        border: "#c8b48a",
-        frame: "#dfd0ad",
-        divider: "linear-gradient(90deg, transparent, rgba(168, 152, 122, 0.34), transparent)",
-        inkBlack: "#1e2421",
-        inkRed: "#b8292f",
-        inkJoker: "#1e2421",
-        wildBg: "#fff3cd",
-        wildBorder: "#d4a017",
-        wildFrame: "rgba(212, 160, 23, 0.45)"
+        slug: "copper-forge",
+        label: "Copper Forge",
+        bg: "linear-gradient(170deg, #2b1812 0%, #160c09 100%)",
+        border: "#fb923c",
+        frame: "rgba(251, 146, 60, 0.46)",
+        divider: "linear-gradient(90deg, transparent, rgba(253, 186, 116, 0.58), transparent)",
+        inkBlack: "#fff7ed",
+        inkRed: "#fda4af",
+        inkJoker: "#fde047",
+        wildBg: "linear-gradient(150deg, #5eead4 0%, #0d9488 60%, #115e59 100%)",
+        wildBorder: "#ccfbf1",
+        wildFrame: "rgba(240, 253, 250, 0.85)",
+        wildInkBlack: "#042f2e",
+        wildInkRed: "#9f1239",
+        wildInkJoker: "#fef08a"
       },
       {
-        slug: "crisp-ivory",
-        label: "Crisp Ivory",
-        bg: "#fcfcfa",
-        border: "#cfd5d2",
-        frame: "#e8ecea",
-        divider: "linear-gradient(90deg, transparent, rgba(148, 163, 184, 0.35), transparent)",
-        inkBlack: "#141816",
-        inkRed: "#d62828",
-        inkJoker: "#141816",
-        wildBg: "#eef6ff",
-        wildBorder: "#3b82f6",
-        wildFrame: "rgba(59, 130, 246, 0.45)"
+        slug: "crimson-editorial",
+        label: "Crimson Editorial",
+        bg: "linear-gradient(170deg, #fff5f5 0%, #fee2e2 100%)",
+        border: "#b91c1c",
+        frame: "rgba(185, 28, 28, 0.34)",
+        divider: "linear-gradient(90deg, transparent, rgba(185, 28, 28, 0.48), transparent)",
+        inkBlack: "#2a0a0d",
+        inkRed: "#991b1b",
+        inkJoker: "#b91c1c",
+        wildBg: "linear-gradient(150deg, #450a0a 0%, #b91c1c 56%, #ef4444 100%)",
+        wildBorder: "#fecaca",
+        wildFrame: "rgba(254, 202, 202, 0.85)",
+        wildInkBlack: "#fff5f5",
+        wildInkRed: "#fee2e2",
+        wildInkJoker: "#fef08a"
+      },
+      {
+        slug: "ember-copper",
+        label: "Ember Copper",
+        bg: "radial-gradient(circle at 50% 25%, #fff7f1 0%, #efd6c2 100%)",
+        border: "#8c3b19",
+        frame: "rgba(140, 59, 25, 0.38)",
+        divider: "linear-gradient(90deg, transparent, rgba(140, 59, 25, 0.5), transparent)",
+        inkBlack: "#24140d",
+        inkRed: "#9a3412",
+        inkJoker: "#1f4e46",
+        wildBg: "linear-gradient(148deg, #4a1d11 0%, #9a3412 56%, #b45309 100%)",
+        wildBorder: "#fde68a",
+        wildFrame: "rgba(253, 230, 138, 0.85)",
+        wildInkBlack: "#fff7ed",
+        wildInkRed: "#fed7aa",
+        wildInkJoker: "#fef08a"
+      },
+      {
+        slug: "jade-editorial",
+        label: "Jade Editorial",
+        bg: "linear-gradient(170deg, #eefdf4 0%, #c6f6d5 100%)",
+        border: "#047857",
+        frame: "rgba(4, 120, 87, 0.36)",
+        divider: "linear-gradient(90deg, transparent, rgba(5, 150, 105, 0.52), transparent)",
+        inkBlack: "#06281e",
+        inkRed: "#be123c",
+        inkJoker: "#047857",
+        wildBg: "linear-gradient(150deg, #064e3b 0%, #059669 58%, #34d399 100%)",
+        wildBorder: "#a7f3d0",
+        wildFrame: "rgba(167, 243, 208, 0.84)",
+        wildInkBlack: "#ecfdf5",
+        wildInkRed: "#fda4af",
+        wildInkJoker: "#fef08a"
+      },
+      {
+        slug: "lemon-chiffon-ink",
+        label: "Lemon Chiffon Ink",
+        bg: "linear-gradient(170deg, #fffef5 0%, #fef3c7 100%)",
+        border: "#a16207",
+        frame: "rgba(161, 98, 7, 0.34)",
+        divider: "linear-gradient(90deg, transparent, rgba(161, 98, 7, 0.46), transparent)",
+        inkBlack: "#1e1b0a",
+        inkRed: "#b91c1c",
+        inkJoker: "#0f766e",
+        wildBg: "linear-gradient(150deg, #1d4ed8 0%, #7e22ce 55%, #db2777 100%)",
+        wildBorder: "#fef9c3",
+        wildFrame: "rgba(254, 249, 195, 0.86)",
+        wildInkBlack: "#eff6ff",
+        wildInkRed: "#fde047",
+        wildInkJoker: "#99f6e4"
       },
       {
         slug: "midnight-slate",
         label: "Midnight Slate",
-        bg: "#18222b",
-        border: "#52697d",
-        frame: "#273746",
-        divider: "linear-gradient(90deg, transparent, rgba(148, 163, 184, 0.35), transparent)",
-        inkBlack: "#f1f5f9",
+        bg: "linear-gradient(170deg, #1e293b 0%, #0f172a 100%)",
+        border: "#94a3b8",
+        frame: "rgba(148, 163, 184, 0.42)",
+        divider: "linear-gradient(90deg, transparent, rgba(148, 163, 184, 0.48), transparent)",
+        inkBlack: "#f8fafc",
         inkRed: "#ff6b6b",
-        inkJoker: "#f1f5f9",
-        wildBg: "#2b223b",
-        wildBorder: "#a855f7",
-        wildFrame: "rgba(168, 85, 247, 0.45)"
+        inkJoker: "#facc15",
+        wildBg: "linear-gradient(155deg, #f8fafc 0%, #cbd5e1 65%, #94a3b8 100%)",
+        wildBorder: "#0f172a",
+        wildFrame: "rgba(15, 23, 42, 0.72)",
+        wildInkBlack: "#0f172a",
+        wildInkRed: "#b91c1c",
+        wildInkJoker: "#92400e"
       },
       {
-        slug: "rose-linen",
-        label: "Rose Linen",
-        bg: "#fbf2f0",
-        border: "#d8b4ae",
-        frame: "#eedad6",
-        divider: "linear-gradient(90deg, transparent, rgba(190, 140, 134, 0.35), transparent)",
-        inkBlack: "#261d1c",
-        inkRed: "#c81e3a",
-        inkJoker: "#261d1c",
-        wildBg: "#fff7ed",
-        wildBorder: "#ea580c",
-        wildFrame: "rgba(234, 88, 12, 0.45)"
+        slug: "moss-circuit",
+        label: "Moss Circuit",
+        bg: "linear-gradient(170deg, #1b2814 0%, #0d1509 100%)",
+        border: "#a3e635",
+        frame: "rgba(163, 230, 53, 0.44)",
+        divider: "linear-gradient(90deg, transparent, rgba(190, 242, 100, 0.58), transparent)",
+        inkBlack: "#f7fee7",
+        inkRed: "#fda4af",
+        inkJoker: "#fde047",
+        wildBg: "linear-gradient(150deg, #f0abfc 0%, #9333ea 55%, #3b0764 100%)",
+        wildBorder: "#fae8ff",
+        wildFrame: "rgba(250, 232, 255, 0.84)",
+        wildInkBlack: "#fff7ed",
+        wildInkRed: "#fef08a",
+        wildInkJoker: "#67e8f9"
       },
       {
-        slug: "emerald-felt-cream",
-        label: "Emerald & Cream",
-        bg: "#f2f7f2",
-        border: "#9ec2ad",
-        frame: "#d7e7dd",
-        divider: "linear-gradient(90deg, transparent, rgba(58, 125, 88, 0.32), transparent)",
-        inkBlack: "#12261c",
-        inkRed: "#c62828",
-        inkJoker: "#14532d",
-        wildBg: "#fef9c3",
-        wildBorder: "#ca8a04",
-        wildFrame: "rgba(202, 138, 4, 0.45)"
+        slug: "neon-arcade",
+        label: "Neon Arcade",
+        bg: "linear-gradient(170deg, #140c2b 0%, #0b0a1f 100%)",
+        border: "#00f5ff",
+        frame: "rgba(255, 42, 133, 0.55)",
+        divider: "linear-gradient(90deg, transparent, rgba(0, 245, 255, 0.65), transparent)",
+        inkBlack: "#00f5d4",
+        inkRed: "#ff2a85",
+        inkJoker: "#fee440",
+        wildBg: "linear-gradient(145deg, #ff007f 0%, #7928ca 52%, #00f5d4 100%)",
+        wildBorder: "#fdf4ff",
+        wildFrame: "rgba(254, 240, 138, 0.9)",
+        wildInkBlack: "#090714",
+        wildInkRed: "#fff1f2",
+        wildInkJoker: "#fef08a"
       },
       {
         slug: "obsidian-gold",
         label: "Obsidian & Gold",
-        bg: "#141416",
-        border: "#856b24",
-        frame: "#2b2517",
-        divider: "linear-gradient(90deg, transparent, rgba(234, 179, 8, 0.35), transparent)",
+        bg: "linear-gradient(170deg, #111113 0%, #050506 100%)",
+        border: "#d4af37",
+        frame: "rgba(212, 175, 55, 0.42)",
+        divider: "linear-gradient(90deg, transparent, rgba(212, 175, 55, 0.6), transparent)",
         inkBlack: "#f8fafc",
         inkRed: "#fb7185",
         inkJoker: "#facc15",
-        wildBg: "#141416",
-        wildBorder: "#facc15",
-        wildFrame: "rgba(250, 204, 21, 0.48)"
+        wildBg: "linear-gradient(155deg, #fef08a 0%, #eab308 55%, #a16207 100%)",
+        wildBorder: "#111113",
+        wildFrame: "rgba(17, 17, 19, 0.72)",
+        wildInkBlack: "#09090b",
+        wildInkRed: "#9f1239",
+        wildInkJoker: "#18181b"
       },
       {
-        slug: "royal-navy",
-        label: "Royal Navy",
-        bg: "#16243d",
-        border: "#4c6b9c",
-        frame: "#24395e",
-        divider: "linear-gradient(90deg, transparent, rgba(147, 197, 253, 0.32), transparent)",
-        inkBlack: "#f0f9ff",
-        inkRed: "#ff758f",
+        slug: "pearl-gold",
+        label: "Pearl & Gold",
+        bg: "linear-gradient(170deg, #ffffff 0%, #f7f1e3 100%)",
+        border: "#d4af37",
+        frame: "rgba(180, 134, 24, 0.42)",
+        divider: "linear-gradient(90deg, transparent, rgba(212, 175, 55, 0.62), transparent)",
+        inkBlack: "#1f1912",
+        inkRed: "#b91c1c",
+        inkJoker: "#8c6212",
+        wildBg: "linear-gradient(155deg, #fef9c3 0%, #eab308 58%, #92400e 100%)",
+        wildBorder: "#78530d",
+        wildFrame: "rgba(120, 83, 13, 0.72)",
+        wildInkBlack: "#1c1917",
+        wildInkRed: "#991b1b",
+        wildInkJoker: "#1c1917"
+      },
+      {
+        slug: "pocket-crest",
+        label: "Pocket Crest",
+        bg: "linear-gradient(170deg, #172554 0%, #0f172a 100%)",
+        border: "#eab308",
+        frame: "rgba(56, 189, 248, 0.45)",
+        divider: "linear-gradient(90deg, transparent, rgba(250, 204, 21, 0.65), transparent)",
+        inkBlack: "#f8fafc",
+        inkRed: "#fb7185",
         inkJoker: "#fde047",
-        wildBg: "#173545",
-        wildBorder: "#38bdf8",
-        wildFrame: "rgba(56, 189, 248, 0.45)"
+        wildBg: "linear-gradient(150deg, #38bdf8 0%, #2563eb 55%, #1e3a8a 100%)",
+        wildBorder: "#fde047",
+        wildFrame: "rgba(253, 224, 71, 0.85)",
+        wildInkBlack: "#fef9c3",
+        wildInkRed: "#ffe4e6",
+        wildInkJoker: "#fef08a"
+      },
+      {
+        slug: "sunlit-apricot",
+        label: "Sunlit Apricot",
+        bg: "linear-gradient(170deg, #fffaf4 0%, #fae7d4 100%)",
+        border: "#c2591b",
+        frame: "rgba(194, 89, 27, 0.3)",
+        divider: "linear-gradient(90deg, transparent, rgba(194, 89, 27, 0.45), transparent)",
+        inkBlack: "#26170e",
+        inkRed: "#c2183a",
+        inkJoker: "#1d4ed8",
+        wildBg: "linear-gradient(145deg, #1e3a8a 0%, #0284c7 100%)",
+        wildBorder: "#fed7aa",
+        wildFrame: "rgba(254, 215, 170, 0.82)",
+        wildInkBlack: "#f0f9ff",
+        wildInkRed: "#fda4af",
+        wildInkJoker: "#fde68a"
+      },
+      {
+        slug: "synthwave-horizon",
+        label: "Synthwave Horizon",
+        bg: "linear-gradient(175deg, #160b2e 0%, #4c1d95 52%, #2b1055 100%)",
+        border: "#67e8f9",
+        frame: "rgba(244, 114, 182, 0.52)",
+        divider: "linear-gradient(90deg, transparent, rgba(103, 232, 249, 0.65), transparent)",
+        inkBlack: "#67e8f9",
+        inkRed: "#fb7185",
+        inkJoker: "#fde047",
+        wildBg: "linear-gradient(180deg, #701a75 0%, #f97316 62%, #fde047 100%)",
+        wildBorder: "#67e8f9",
+        wildFrame: "rgba(255, 255, 255, 0.85)",
+        wildInkBlack: "#160b2e",
+        wildInkRed: "#881337",
+        wildInkJoker: "#0f172a"
+      },
+      {
+        slug: "teal-editorial",
+        label: "Teal Editorial",
+        bg: "linear-gradient(170deg, #f0fdfa 0%, #bae6fd 100%)",
+        border: "#0e7490",
+        frame: "rgba(14, 116, 144, 0.36)",
+        divider: "linear-gradient(90deg, transparent, rgba(8, 145, 178, 0.52), transparent)",
+        inkBlack: "#082f49",
+        inkRed: "#be123c",
+        inkJoker: "#0f766e",
+        wildBg: "linear-gradient(150deg, #164e63 0%, #0d9488 58%, #2dd4bf 100%)",
+        wildBorder: "#99f6e4",
+        wildFrame: "rgba(153, 246, 228, 0.84)",
+        wildInkBlack: "#f0fdfa",
+        wildInkRed: "#fda4af",
+        wildInkJoker: "#fde68a"
+      },
+      {
+        slug: "teal-harbor",
+        label: "Teal Harbor",
+        bg: "#0e292c",
+        border: "#2dd4bf",
+        frame: "#1b4448",
+        divider: "linear-gradient(90deg, transparent, rgba(45, 212, 191, 0.45), transparent)",
+        inkBlack: "#f0fdfa",
+        inkRed: "#fb7185",
+        inkJoker: "#fde68a",
+        wildBg: "#2e1842",
+        wildBorder: "#e879f9",
+        wildFrame: "rgba(232, 121, 249, 0.72)"
+      },
+      {
+        slug: "velvet-aurora",
+        label: "Velvet Aurora",
+        bg: "linear-gradient(170deg, #1b0f2e 0%, #0d2b36 100%)",
+        border: "#5eead4",
+        frame: "rgba(244, 114, 182, 0.46)",
+        divider: "linear-gradient(90deg, transparent, rgba(94, 234, 212, 0.62), transparent)",
+        inkBlack: "#ccfbf1",
+        inkRed: "#fda4af",
+        inkJoker: "#fde68a",
+        wildBg: "linear-gradient(150deg, #34d399 0%, #818cf8 54%, #ec4899 100%)",
+        wildBorder: "#fdf2f8",
+        wildFrame: "rgba(253, 242, 248, 0.86)",
+        wildInkBlack: "#090d16",
+        wildInkRed: "#fff1f2",
+        wildInkJoker: "#fef9c3"
+      },
+      {
+        slug: "velvet-royale",
+        label: "Velvet Royale",
+        bg: "linear-gradient(165deg, #fdfaf4 0%, #f3e8da 100%)",
+        border: "#6d1d32",
+        frame: "rgba(109, 29, 50, 0.32)",
+        divider: "linear-gradient(90deg, transparent, rgba(154, 103, 20, 0.55), transparent)",
+        inkBlack: "#1a1317",
+        inkRed: "#a61c36",
+        inkJoker: "#6b3a12",
+        wildBg: "linear-gradient(150deg, #3b0d2c 0%, #7e22ce 100%)",
+        wildBorder: "#f5d061",
+        wildFrame: "rgba(245, 208, 97, 0.82)",
+        wildInkBlack: "#fff7ed",
+        wildInkRed: "#fda4af",
+        wildInkJoker: "#fde047"
+      },
+      {
+        slug: "vintage-ledger",
+        label: "Vintage Ledger",
+        bg: "linear-gradient(168deg, #f3e4c3 0%, #d5b882 100%)",
+        border: "#7c5827",
+        frame: "rgba(124, 88, 39, 0.52)",
+        divider: "linear-gradient(90deg, transparent, rgba(124, 88, 39, 0.6), transparent)",
+        inkBlack: "#1d160e",
+        inkRed: "#991b1b",
+        inkJoker: "#78350f",
+        wildBg: "linear-gradient(150deg, #1b3b36 0%, #3f2814 100%)",
+        wildBorder: "#eab308",
+        wildFrame: "rgba(250, 204, 21, 0.85)",
+        wildInkBlack: "#fef9c3",
+        wildInkRed: "#fda4af",
+        wildInkJoker: "#fde047"
+      },
+      {
+        slug: "violet-plum",
+        label: "Violet Plum",
+        bg: "linear-gradient(170deg, #3b235a 0%, #1f1233 100%)",
+        border: "#c084fc",
+        frame: "rgba(192, 132, 252, 0.45)",
+        divider: "linear-gradient(90deg, transparent, rgba(216, 180, 254, 0.52), transparent)",
+        inkBlack: "#faf5ff",
+        inkRed: "#fda4af",
+        inkJoker: "#fde047",
+        wildBg: "linear-gradient(150deg, #f5d0fe 0%, #e879f9 55%, #a21caf 100%)",
+        wildBorder: "#2e1065",
+        wildFrame: "rgba(46, 16, 101, 0.74)",
+        wildInkBlack: "#1e0938",
+        wildInkRed: "#9d174d",
+        wildInkJoker: "#4c1d95"
+      },
+      {
+        slug: "wasabi-vermilion",
+        label: "Wasabi & Vermilion",
+        bg: "linear-gradient(170deg, #f7fee7 0%, #dcfce7 100%)",
+        border: "#ea580c",
+        frame: "rgba(21, 128, 61, 0.36)",
+        divider: "linear-gradient(90deg, transparent, rgba(234, 88, 12, 0.55), transparent)",
+        inkBlack: "#14532d",
+        inkRed: "#c2410c",
+        inkJoker: "#4d7c0f",
+        wildBg: "linear-gradient(152deg, #a3e635 0%, #ea580c 60%, #7c2d12 100%)",
+        wildBorder: "#fef08a",
+        wildFrame: "rgba(254, 240, 138, 0.86)",
+        wildInkBlack: "#090d0b",
+        wildInkRed: "#fff7ed",
+        wildInkJoker: "#fef9c3"
+      },
+      {
+        slug: "abyssal-coral",
+        label: "Abyssal Coral",
+        bg: "linear-gradient(170deg, #18112b 0%, #090714 100%)",
+        border: "#fb7185",
+        frame: "rgba(251, 113, 133, 0.45)",
+        divider: "linear-gradient(90deg, transparent, rgba(253, 164, 175, 0.56), transparent)",
+        inkBlack: "#fff1f2",
+        inkRed: "#fda4af",
+        inkJoker: "#fde68a",
+        wildBg: "linear-gradient(150deg, #bef264 0%, #15803d 60%, #052e16 100%)",
+        wildBorder: "#ecfccb",
+        wildFrame: "rgba(236, 252, 203, 0.86)",
+        wildInkBlack: "#f7fee7",
+        wildInkRed: "#fef08a",
+        wildInkJoker: "#fef9c3"
+      },
+      {
+        slug: "acid-chartreuse",
+        label: "Acid Chartreuse",
+        bg: "linear-gradient(170deg, #162211 0%, #090d0b 100%)",
+        border: "#bef264",
+        frame: "rgba(190, 242, 100, 0.45)",
+        divider: "linear-gradient(90deg, transparent, rgba(190, 242, 100, 0.62), transparent)",
+        inkBlack: "#d9f99d",
+        inkRed: "#fb7185",
+        inkJoker: "#fde047",
+        wildBg: "linear-gradient(150deg, #ecfccb 0%, #84cc16 58%, #3f6212 100%)",
+        wildBorder: "#090d0b",
+        wildFrame: "rgba(9, 13, 11, 0.72)",
+        wildInkBlack: "#090d0b",
+        wildInkRed: "#9f1239",
+        wildInkJoker: "#1a2e05"
       },
       {
         slug: "burgundy-velvet",
         label: "Burgundy Velvet",
         bg: "#2b121a",
-        border: "#7a3b4e",
-        frame: "#451e2a",
-        divider: "linear-gradient(90deg, transparent, rgba(253, 164, 175, 0.32), transparent)",
+        border: "#e11d48",
+        frame: "#4c1d2c",
+        divider: "linear-gradient(90deg, transparent, rgba(253, 164, 175, 0.45), transparent)",
         inkBlack: "#fff1f2",
         inkRed: "#fda4af",
         inkJoker: "#fcd34d",
-        wildBg: "#3b2316",
-        wildBorder: "#f59e0b",
-        wildFrame: "rgba(245, 158, 11, 0.45)"
-      },
-      {
-        slug: "sage-mist",
-        label: "Sage Mist",
-        bg: "#eef3ee",
-        border: "#b4c4b4",
-        frame: "#d8e2d8",
-        divider: "linear-gradient(90deg, transparent, rgba(100, 120, 102, 0.32), transparent)",
-        inkBlack: "#1b241c",
-        inkRed: "#b91c1c",
-        inkJoker: "#1b241c",
-        wildBg: "#e0f2fe",
-        wildBorder: "#0284c7",
-        wildFrame: "rgba(2, 132, 199, 0.42)"
-      },
-      {
-        slug: "warm-sandstone",
-        label: "Warm Sandstone",
-        bg: "#efe3ce",
-        border: "#bfa47a",
-        frame: "#dcc8a6",
-        divider: "linear-gradient(90deg, transparent, rgba(146, 114, 72, 0.34), transparent)",
-        inkBlack: "#231b12",
-        inkRed: "#b91c1c",
-        inkJoker: "#7c2d12",
-        wildBg: "#fce7f3",
-        wildBorder: "#db2777",
-        wildFrame: "rgba(219, 39, 119, 0.42)"
-      },
-      {
-        slug: "teal-harbor",
-        label: "Teal Harbor",
-        bg: "#102a2c",
-        border: "#3f7d80",
-        frame: "#1d4245",
-        divider: "linear-gradient(90deg, transparent, rgba(153, 246, 228, 0.3), transparent)",
-        inkBlack: "#f0fdfa",
-        inkRed: "#ff7b7b",
-        inkJoker: "#99f6e4",
-        wildBg: "#1b2b3d",
-        wildBorder: "#2dd4bf",
-        wildFrame: "rgba(45, 212, 191, 0.45)"
-      },
-      {
-        slug: "plum-nocturne",
-        label: "Plum Nocturne",
-        bg: "#21142e",
-        border: "#68448a",
-        frame: "#36214a",
-        divider: "linear-gradient(90deg, transparent, rgba(233, 213, 255, 0.32), transparent)",
-        inkBlack: "#faf5ff",
-        inkRed: "#ff7aa2",
-        inkJoker: "#facc15",
-        wildBg: "#182c38",
+        wildBg: "#12322d",
         wildBorder: "#34d399",
-        wildFrame: "rgba(52, 211, 153, 0.45)"
+        wildFrame: "rgba(52, 211, 153, 0.7)"
       },
       {
-        slug: "neon-arcade",
-        label: "Neon Arcade",
-        bg: "#121026",
-        border: "#00e5ff",
-        frame: "#3b2f63",
-        divider: "linear-gradient(90deg, transparent, rgba(0, 229, 255, 0.42), transparent)",
-        inkBlack: "#00f5d4",
-        inkRed: "#ff2a85",
-        inkJoker: "#fee440",
-        wildBg: "#28133d",
-        wildBorder: "#ffbe0b",
-        wildFrame: "rgba(255, 190, 11, 0.55)"
+        slug: "chalk-cerulean",
+        label: "Chalk Cerulean",
+        bg: "linear-gradient(170deg, #f3fbff 0%, #d7effa 100%)",
+        border: "#0e7490",
+        frame: "rgba(14, 116, 144, 0.34)",
+        divider: "linear-gradient(90deg, transparent, rgba(14, 116, 144, 0.46), transparent)",
+        inkBlack: "#0b2430",
+        inkRed: "#be123c",
+        inkJoker: "#9a3412",
+        wildBg: "linear-gradient(152deg, #fb923c 0%, #e11d48 52%, #4c1d95 100%)",
+        wildBorder: "#ffedd5",
+        wildFrame: "rgba(255, 237, 213, 0.86)",
+        wildInkBlack: "#fff7ed",
+        wildInkRed: "#fef08a",
+        wildInkJoker: "#bae6fd"
       },
-      {
-        slug: "candy-cotton",
-        label: "Candy Cotton",
-        bg: "#fff7fb",
-        border: "#f472b6",
-        frame: "#fbcfe8",
-        divider: "linear-gradient(90deg, transparent, rgba(236, 72, 153, 0.32), transparent)",
-        inkBlack: "#311042",
-        inkRed: "#e11d48",
-        inkJoker: "#7c3aed",
-        wildBg: "#fef08a",
-        wildBorder: "#ec4899",
-        wildFrame: "rgba(236, 72, 153, 0.48)"
-      }
+      
+      
+      
     ];
   </script>
 
@@ -521,18 +738,28 @@
           ? `:root, body[data-card-front="${t.slug}"]`
           : `body[data-card-front="${t.slug}"]`;
 
+        const inkBlack = t.inkBlack;
+        const inkRed = t.inkRed;
+        const inkJoker = t.inkJoker || inkBlack;
+        const wildInkBlack = t.wildInkBlack || inkBlack;
+        const wildInkRed = t.wildInkRed || inkRed;
+        const wildInkJoker = t.wildInkJoker || wildInkBlack;
+
         return `
           ${selector} {
             --card-front-bg: ${t.bg};
             --card-front-border: ${t.border};
             --card-front-frame: ${t.frame};
             --card-front-divider: ${t.divider};
-            --card-front-ink-black: ${t.inkBlack};
-            --card-front-ink-red: ${t.inkRed};
-            --card-front-ink-joker: ${t.inkJoker || t.inkBlack};
+            --card-front-ink-black: ${inkBlack};
+            --card-front-ink-red: ${inkRed};
+            --card-front-ink-joker: ${inkJoker};
             --card-front-wild-bg: ${t.wildBg};
             --card-front-wild-border: ${t.wildBorder};
             --card-front-wild-frame: ${t.wildFrame};
+            --card-front-wild-ink-black: ${wildInkBlack};
+            --card-front-wild-ink-red: ${wildInkRed};
+            --card-front-wild-ink-joker: ${wildInkJoker};
           }
         `;
       }).join("\n");
@@ -543,7 +770,6 @@
       injectCardFrontStyles(themes);
 
       const bar = document.getElementById("buttonBar");
-      const activeSlugEl = document.getElementById("activeSlug");
       const themeCountEl = document.getElementById("themeCount");
       const copyBtn = document.getElementById("copyChunkBtn");
 
@@ -558,7 +784,6 @@
         btn.textContent = formatCardFrontLabel(theme);
         btn.onclick = () => {
           document.body.dataset.cardFront = theme.slug;
-          activeSlugEl.textContent = theme.slug;
           bar.querySelectorAll("button.theme-btn").forEach(b => b.classList.toggle("active", b === btn));
         };
         bar.appendChild(btn);

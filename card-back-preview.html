@@ -144,7 +144,6 @@
 </head>
 <body data-card-back="classic-blue">
   <div class="status-bar">
-    <span>Active theme: <span id="activeSlug" class="status-pill">classic-blue</span></span>
     <span>Loaded themes: <span id="themeCount" class="status-pill">0</span></span>
     <button id="copyChunkBtn" class="copy-btn" type="button">Copy Drop-In Chunk</button>
   </div>
@@ -172,209 +171,442 @@
        ====================================================================== -->
   <script id="cardBackThemesChunk">
     window.CARD_BACK_THEMES = [
-      {
-        slug: "classic-blue",
-        bg: "repeating-linear-gradient(45deg, #245c8a 0px, #245c8a 10px, #173b5c 10px, #173b5c 20px)",
-        border: "#f4efe2",
-        accent: "rgba(241, 196, 15, 0.52)",
-        text: "#fffdf8"
-      },
-      {
-        slug: "crimson-lattice",
-        bg: "repeating-linear-gradient(45deg, #8e2424 0px, #8e2424 10px, #591414 10px, #591414 20px)",
-        border: "#f8f1e5",
-        accent: "rgba(247, 215, 148, 0.55)",
-        text: "#fffdf8"
-      },
-      {
-        slug: "emerald-gold",
-        bg: "repeating-linear-gradient(45deg, #1d6f49 0px, #1d6f49 10px, #11462d 10px, #11462d 20px)",
-        border: "#f5ebd0",
-        accent: "rgba(241, 196, 15, 0.65)",
-        text: "#fffdf8"
-      },
-      {
-        slug: "royal-diamonds",
-        bg: "linear-gradient(135deg, rgba(241, 196, 15, 0.22) 25%, transparent 25%), linear-gradient(225deg, rgba(241, 196, 15, 0.22) 25%, transparent 25%), linear-gradient(45deg, rgba(241, 196, 15, 0.22) 25%, transparent 25%), linear-gradient(315deg, rgba(241, 196, 15, 0.22) 25%, #12263a 25%)",
-        bgSize: "16px 16px",
-        bgPos: "8px 0, 8px 0, 0 0, 0 0",
-        border: "#f5e6b3",
-        accent: "rgba(241, 196, 15, 0.7)",
-        text: "#fffdf5"
-      },
-      {
-        slug: "burgundy-crosshatch",
-        bg: "repeating-linear-gradient(45deg, rgba(255, 228, 225, 0.14) 0px, rgba(255, 228, 225, 0.14) 2px, transparent 2px, transparent 9px), repeating-linear-gradient(-45deg, rgba(255, 228, 225, 0.14) 0px, rgba(255, 228, 225, 0.14) 2px, transparent 2px, transparent 9px), radial-gradient(circle at 50% 50%, #7d1d34 0%, #480e1c 100%)",
-        border: "#fce8e6",
-        accent: "rgba(255, 214, 210, 0.65)",
-        text: "#fff9f9"
-      },
-      {
-        slug: "plum-sunburst",
-        bg: "repeating-conic-gradient(from 0deg, rgba(255, 193, 7, 0.2) 0deg 15deg, rgba(63, 24, 92, 0.2) 15deg 30deg), radial-gradient(circle at center, #5c2485 0%, #2b0f42 85%)",
-        border: "#f7e2a8",
-        accent: "rgba(255, 204, 77, 0.72)",
-        text: "#fffdf7"
-      },
-      {
-        slug: "midnight-checkers",
-        bg: "linear-gradient(45deg, rgba(226, 232, 240, 0.16) 25%, transparent 25%), linear-gradient(-45deg, rgba(226, 232, 240, 0.16) 25%, transparent 25%), linear-gradient(45deg, transparent 75%, rgba(226, 232, 240, 0.16) 75%), linear-gradient(-45deg, transparent 75%, rgba(226, 232, 240, 0.16) 75%), linear-gradient(160deg, #1e293b 0%, #0f172a 100%)",
-        bgSize: "14px 14px, 14px 14px, 14px 14px, 14px 14px, cover",
-        bgPos: "0 0, 0 7px, 7px -7px, -7px 0, center",
-        border: "#e2e8f0",
-        accent: "rgba(148, 163, 184, 0.7)",
-        text: "#f8fafc"
-      },
-      {
-        slug: "teal-dots",
-        bg: "radial-gradient(rgba(167, 243, 208, 0.34) 1.6px, transparent 1.7px), radial-gradient(rgba(167, 243, 208, 0.2) 1.6px, transparent 1.7px), linear-gradient(155deg, #115e59 0%, #042f2e 100%)",
-        bgSize: "12px 12px, 12px 12px, cover",
-        bgPos: "0 0, 6px 6px, center",
-        border: "#d1fae5",
-        accent: "rgba(110, 231, 183, 0.65)",
-        text: "#ecfdf5"
-      },
-      {
-        slug: "copper-pinstripes",
-        bg: "repeating-linear-gradient(90deg, rgba(251, 146, 60, 0.24) 0px, rgba(251, 146, 60, 0.24) 2px, transparent 2px, transparent 7px, rgba(251, 146, 60, 0.12) 7px, rgba(251, 146, 60, 0.12) 8px, transparent 8px, transparent 14px), linear-gradient(145deg, #3b1f14 0%, #1d0e08 100%)",
-        border: "#fed7aa",
-        accent: "rgba(251, 146, 60, 0.75)",
-        text: "#fff7ed"
-      },
-      {
-        slug: "ivory-medallion",
-        bg: "radial-gradient(circle at center, rgba(30, 58, 138, 0.18) 0%, rgba(30, 58, 138, 0.18) 32%, transparent 34%), repeating-linear-gradient(0deg, rgba(30, 58, 138, 0.09) 0px, rgba(30, 58, 138, 0.09) 1px, transparent 1px, transparent 6px), linear-gradient(170deg, #fffdf7 0%, #efe7d3 100%)",
-        bgSize: "22px 22px, auto, cover",
-        bgPos: "center, 0 0, center",
-        border: "#1e3a8a",
-        accent: "rgba(30, 58, 138, 0.55)",
-        text: "#1e3a8a"
-      },
-      {
-        slug: "sunset-coral",
-        bg: "repeating-radial-gradient(circle at 50% 50%, rgba(255, 247, 237, 0.16) 0px, rgba(255, 247, 237, 0.16) 2px, transparent 2px, transparent 11px), linear-gradient(155deg, #c2410c 0%, #7c2d12 100%)",
-        border: "#ffedd5",
-        accent: "rgba(254, 215, 170, 0.7)",
-        text: "#fff7ed"
-      },
-      {
-        slug: "obsidian-gold",
-        bg: "repeating-linear-gradient(45deg, rgba(250, 204, 21, 0.14) 0px, rgba(250, 204, 21, 0.14) 1px, transparent 1px, transparent 8px), radial-gradient(circle at top, #27272a 0%, #09090b 100%)",
-        border: "#fde047",
-        accent: "rgba(250, 204, 21, 0.72)",
-        text: "#fefce8"
-      },
-      {
-        slug: "sky-weave",
-        bg: "repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.16) 0px, rgba(255, 255, 255, 0.16) 2px, transparent 2px, transparent 8px), repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.12) 0px, rgba(255, 255, 255, 0.12) 2px, transparent 2px, transparent 8px), linear-gradient(150deg, #0284c7 0%, #1e3a8a 100%)",
-        border: "#e0f2fe",
-        accent: "rgba(186, 230, 253, 0.7)",
-        text: "#f0f9ff"
-      },
-      {
-        slug: "lavender-silver",
-        label: "Lavender & Silver",
-        bg: "repeating-linear-gradient(45deg, rgba(243, 232, 255, 0.16) 0px, rgba(243, 232, 255, 0.16) 2px, transparent 2px, transparent 10px), linear-gradient(155deg, #6b21a8 0%, #3b0764 100%)",
-        border: "#f3e8ff",
-        accent: "rgba(233, 213, 255, 0.72)",
-        text: "#faf5ff"
-      },
-      {
-        slug: "olive-cream",
-        label: "Olive & Cream",
-        bg: "repeating-linear-gradient(-45deg, rgba(254, 252, 232, 0.14) 0px, rgba(254, 252, 232, 0.14) 2px, transparent 2px, transparent 9px), linear-gradient(150deg, #4d7c0f 0%, #1a2e05 100%)",
-        border: "#fef9c3",
-        accent: "rgba(254, 240, 138, 0.68)",
-        text: "#fefce8"
-      },
-      {
-        slug: "rose-charcoal",
-        label: "Rose Gold & Charcoal",
-        bg: "radial-gradient(rgba(253, 164, 175, 0.28) 1.5px, transparent 1.6px), radial-gradient(rgba(253, 164, 175, 0.16) 1.5px, transparent 1.6px), linear-gradient(155deg, #292524 0%, #1c1917 100%)",
-        bgSize: "14px 14px, 14px 14px, cover",
-        bgPos: "0 0, 7px 7px, center",
-        border: "#fda4af",
-        accent: "rgba(251, 113, 133, 0.72)",
-        text: "#fff1f2"
-      },
-      {
-        slug: "cobalt-cyan",
-        label: "Cobalt & Cyan",
-        bg: "repeating-linear-gradient(90deg, rgba(103, 232, 249, 0.18) 0px, rgba(103, 232, 249, 0.18) 2px, transparent 2px, transparent 8px), linear-gradient(150deg, #1d4ed8 0%, #0f172a 100%)",
-        border: "#a5f3fc",
-        accent: "rgba(103, 232, 249, 0.7)",
-        text: "#ecfeff"
-      },
-      {
-        slug: "mustard-forest",
-        label: "Mustard & Forest",
-        bg: "linear-gradient(135deg, rgba(250, 204, 21, 0.18) 25%, transparent 25%), linear-gradient(225deg, rgba(250, 204, 21, 0.18) 25%, transparent 25%), linear-gradient(45deg, rgba(250, 204, 21, 0.18) 25%, transparent 25%), linear-gradient(315deg, rgba(250, 204, 21, 0.18) 25%, #14532d 25%)",
-        bgSize: "16px 16px",
-        bgPos: "8px 0, 8px 0, 0 0, 0 0",
-        border: "#fef08a",
-        accent: "rgba(250, 204, 21, 0.72)",
-        text: "#fefce8"
-      },
-      {
-        slug: "berry-blush",
-        label: "Berry & Blush",
-        bg: "repeating-linear-gradient(45deg, rgba(251, 207, 232, 0.16) 0px, rgba(251, 207, 232, 0.16) 2px, transparent 2px, transparent 8px), repeating-linear-gradient(-45deg, rgba(251, 207, 232, 0.12) 0px, rgba(251, 207, 232, 0.12) 2px, transparent 2px, transparent 8px), radial-gradient(circle at center, #9d174d 0%, #500724 100%)",
-        border: "#fbcfe8",
-        accent: "rgba(244, 114, 182, 0.72)",
-        text: "#fdf2f8"
-      },
-      {
-        slug: "tartan-plaid",
-        label: "Tartan Plaid",
-        bg: "repeating-linear-gradient(0deg, rgba(220, 38, 38, 0.28) 0px, rgba(220, 38, 38, 0.28) 4px, transparent 4px, transparent 14px), repeating-linear-gradient(90deg, rgba(250, 204, 21, 0.22) 0px, rgba(250, 204, 21, 0.22) 3px, transparent 3px, transparent 16px), linear-gradient(155deg, #166534 0%, #052e16 100%)",
-        border: "#fde68a",
-        accent: "rgba(253, 224, 71, 0.72)",
-        text: "#fefce8"
-      },
-      {
-        slug: "royal-chevron",
-        label: "Royal Chevron",
-        bg: "linear-gradient(135deg, rgba(253, 230, 138, 0.2) 25%, transparent 25%) -12px 0, linear-gradient(225deg, rgba(253, 230, 138, 0.2) 25%, transparent 25%) -12px 0, linear-gradient(315deg, rgba(253, 230, 138, 0.2) 25%, transparent 25%), linear-gradient(45deg, rgba(253, 230, 138, 0.2) 25%, #1e1b4b 25%)",
-        bgSize: "24px 24px",
-        bgPos: "-12px 0, -12px 0, 0 0, 0 0",
-        border: "#fde68a",
-        accent: "rgba(253, 224, 71, 0.72)",
-        text: "#eef2ff"
-      },
-      {
-        slug: "seafoam-slate",
-        label: "Seafoam & Slate",
-        bg: "repeating-linear-gradient(45deg, rgba(153, 246, 228, 0.16) 0px, rgba(153, 246, 228, 0.16) 2px, transparent 2px, transparent 9px), linear-gradient(150deg, #155e75 0%, #0f172a 100%)",
-        border: "#99f6e4",
-        accent: "rgba(94, 234, 212, 0.68)",
-        text: "#f0fdfa"
-      },
-      {
-        slug: "terracotta-sun",
-        label: "Terracotta Sun",
-        bg: "repeating-conic-gradient(from 0deg, rgba(255, 251, 235, 0.15) 0deg 20deg, rgba(154, 52, 18, 0.12) 20deg 40deg), radial-gradient(circle at center, #b45309 0%, #7c2d12 90%)",
-        border: "#ffedd5",
-        accent: "rgba(254, 215, 170, 0.72)",
-        text: "#fff7ed"
-      },
-      {
-        slug: "peony-charcoal",
-        label: "Peony & Charcoal",
-        bg: "radial-gradient(rgba(244, 114, 182, 0.3) 1.5px, transparent 1.7px), radial-gradient(rgba(244, 114, 182, 0.18) 1.5px, transparent 1.7px), linear-gradient(155deg, #27272a 0%, #18181b 100%)",
-        bgSize: "13px 13px, 13px 13px, cover",
-        bgPos: "0 0, 6.5px 6.5px, center",
-        border: "#f9a8d4",
-        accent: "rgba(244, 114, 182, 0.72)",
-        text: "#fdf2f8"
-      },
-      {
-        slug: "sage-brass",
-        label: "Sage & Brass",
-        bg: "repeating-linear-gradient(90deg, rgba(253, 224, 71, 0.16) 0px, rgba(253, 224, 71, 0.16) 2px, transparent 2px, transparent 10px), linear-gradient(155deg, #3f6212 0%, #1a2e05 100%)",
-        border: "#ecfccb",
-        accent: "rgba(217, 249, 157, 0.65)",
-        text: "#f7fee7"
-      }
+      
+  {
+    slug: "classic-blue",
+    label: "Classic Blue",
+    bg: "repeating-linear-gradient(45deg, #2563eb 0px, #2563eb 8px, #1e3a8a 8px, #1e3a8a 16px), radial-gradient(circle at 30% 25%, rgba(255,255,255,0.22) 0%, transparent 65%)",
+    border: "#fef3c7",
+    accent: "rgba(250, 204, 21, 0.85)",
+    text: "#fffdf8"
+  },
+  {
+    slug: "copper-forge-back",
+    label: "Copper Forge",
+    bg: "repeating-linear-gradient(-45deg, rgba(251, 146, 60, 0.26) 0px, rgba(251, 146, 60, 0.26) 2px, transparent 2px, transparent 9px), linear-gradient(148deg, #c2410c 0%, #9a3412 32%, #0d9488 72%, #115e59 100%)",
+    border: "#fdba74",
+    accent: "rgba(251, 146, 60, 0.92)",
+    text: "#fff7ed"
+  },
+  {
+    slug: "coral-terrazzo",
+    label: "Coral Terrazzo",
+    bg: "radial-gradient(circle at 20% 25%, rgba(254, 240, 138, 0.55) 2.5px, transparent 3px), radial-gradient(circle at 75% 65%, rgba(45, 212, 191, 0.5) 3px, transparent 3.5px), radial-gradient(circle at 55% 20%, rgba(255, 255, 255, 0.35) 2px, transparent 2.5px), linear-gradient(155deg, #f43f5e 0%, #9f1239 100%)",
+    bgSize: "26px 26px, 26px 26px, 26px 26px, cover",
+    border: "#ffe4e6",
+    accent: "rgba(254, 240, 138, 0.88)",
+    text: "#fff1f2"
+  },
+  {
+    slug: "crimson-lattice",
+    label: "Crimson Lattice",
+    bg: "repeating-linear-gradient(45deg, rgba(253,224,71,0.24) 0px, rgba(253,224,71,0.24) 2px, transparent 2px, transparent 9px), repeating-linear-gradient(-45deg, rgba(255,241,242,0.18) 0px, rgba(255,241,242,0.18) 1.5px, transparent 1.5px, transparent 9px), radial-gradient(circle at 35% 30%, #dc2626 0%, #7f1d1d 60%, #450a0a 100%)",
+    border: "#fde68a",
+    accent: "rgba(253, 224, 71, 0.88)",
+    text: "#fffdf8"
+  },
+  {
+    slug: "deco-sunburst",
+    label: "Deco Sunburst",
+    bg: "repeating-conic-gradient(from 0deg at 50% 100%, rgba(212, 175, 55, 0.18) 0deg 6deg, transparent 6deg 15deg), repeating-linear-gradient(45deg, rgba(212, 175, 55, 0.08) 0px, rgba(212, 175, 55, 0.08) 1px, transparent 1px, transparent 12px), radial-gradient(circle at 50% 100%, rgba(212, 175, 55, 0.28) 0%, transparent 62%), linear-gradient(180deg, #0d0e11 0%, #1c1a16 100%)",
+    bgSize: "cover, 17px 17px, cover, cover",
+    bgPos: "center, 0 0, center, center",
+    border: "#d4af37",
+    accent: "rgba(243, 229, 171, 0.7)",
+    text: "#f3e5ab"
+  },
+  {
+    slug: "dusk-copper-weave",
+    label: "Dusk Copper Weave",
+    bg: "repeating-linear-gradient(45deg, rgba(125, 211, 252, 0.25) 0px, rgba(125, 211, 252, 0.25) 2px, transparent 2px, transparent 8px), repeating-linear-gradient(-45deg, rgba(251, 146, 60, 0.26) 0px, rgba(251, 146, 60, 0.26) 2px, transparent 2px, transparent 8px), linear-gradient(155deg, #312e81 0%, #7c2d12 100%)",
+    border: "#fdba74",
+    accent: "rgba(125, 211, 252, 0.88)",
+    text: "#fff7ed"
+  },
+  {
+    slug: "electric-orchid-lattice",
+    label: "Electric Orchid Lattice",
+    bg: "linear-gradient(135deg, rgba(244, 114, 182, 0.34) 25%, transparent 25%), linear-gradient(225deg, rgba(190, 242, 100, 0.26) 25%, transparent 25%), linear-gradient(45deg, rgba(217, 70, 239, 0.32) 25%, transparent 25%), linear-gradient(315deg, rgba(107, 33, 168, 0.3) 25%, #2e1065 25%), linear-gradient(160deg, #4c1d95 0%, #c026d3 55%, #bef264 100%)",
+    bgSize: "18px 18px, 18px 18px, 18px 18px, 18px 18px, cover",
+    bgPos: "9px 0, 9px 0, 0 0, 0 0, center",
+    border: "#f472b6",
+    accent: "rgba(244, 114, 182, 0.92)",
+    text: "#fae8ff"
+  },
+  {
+    slug: "ember-copper-back",
+    label: "Ember Copper Pinstripe",
+    bg: "repeating-linear-gradient(90deg, rgba(253, 230, 138, 0.26) 0px, rgba(253, 230, 138, 0.26) 2px, transparent 2px, transparent 6px), linear-gradient(148deg, #4a1d11 0%, #9a3412 56%, #d97706 100%)",
+    border: "#fde68a",
+    accent: "rgba(253, 230, 138, 0.9)",
+    text: "#fff7ed"
+  },
+  {
+    slug: "espresso-mint-foil",
+    label: "Espresso Mint Foil",
+    bg: "repeating-linear-gradient(-45deg, rgba(94, 234, 212, 0.25) 0px, rgba(94, 234, 212, 0.25) 2px, transparent 2px, transparent 8px), linear-gradient(150deg, #3e2723 0%, #1b1210 65%, #0f2926 100%)",
+    border: "#5eead4",
+    accent: "rgba(94, 234, 212, 0.9)",
+    text: "#ccfbf1"
+  },
+  {
+    slug: "obsidian-gold-inverse",
+    label: "Gold & Obsidian",
+    bg: "repeating-linear-gradient(45deg, rgba(9, 9, 11, 0.22) 0px, rgba(9, 9, 11, 0.22) 2px, transparent 2px, transparent 9px), linear-gradient(155deg, #fef08a 0%, #eab308 58%, #18181b 100%)",
+    border: "#18181b",
+    accent: "rgba(24, 24, 27, 0.85)",
+    text: "#09090b"
+  },
+  {
+    slug: "halftone-crimson",
+    label: "Halftone Crimson",
+    bg: "radial-gradient(rgba(254, 240, 138, 0.42) 2.2px, transparent 2.4px), radial-gradient(rgba(255, 255, 255, 0.18) 1.4px, transparent 1.6px), linear-gradient(160deg, #e11d48 0%, #881337 60%, #1f0710 100%)",
+    bgSize: "14px 14px, 7px 7px, cover",
+    bgPos: "0 0, 3.5px 3.5px, center",
+    border: "#fef08a",
+    accent: "rgba(254, 240, 138, 0.9)",
+    text: "#fff1f2"
+  },
+  {
+    slug: "iceberg-hazard",
+    label: "Iceberg Prism",
+    bg: "repeating-linear-gradient(-45deg, rgba(255, 255, 255, 0.22) 0px, rgba(255, 255, 255, 0.22) 5px, rgba(14, 165, 233, 0.18) 5px, rgba(14, 165, 233, 0.18) 10px), linear-gradient(160deg, #cffafe 0%, #0284c7 55%, #1e1b4b 100%)",
+    border: "#ecfeff",
+    accent: "rgba(236, 254, 255, 0.92)",
+    text: "#082f49"
+  },
+  {
+    slug: "ink-woodcut-hatch",
+    label: "Ink Woodcut Hatch",
+    bg: "repeating-linear-gradient(12deg, rgba(254, 243, 199, 0.22) 0px, rgba(254, 243, 199, 0.22) 1.5px, transparent 1.5px, transparent 5px), repeating-linear-gradient(-12deg, rgba(69, 26, 3, 0.38) 0px, rgba(69, 26, 3, 0.38) 2px, transparent 2px, transparent 9px), linear-gradient(170deg, #7c4a27 0%, #4a2c18 55%, #24140b 100%)",
+    border: "#fde68a",
+    accent: "rgba(253, 230, 138, 0.88)",
+    text: "#fef3c7"
+  },
+  {
+    slug: "jade-editorial-back",
+    label: "Jade Editorial Grid",
+    bg: "repeating-linear-gradient(90deg, rgba(153, 246, 228, 0.24) 0px, rgba(153, 246, 228, 0.24) 1.5px, transparent 1.5px, transparent 8px), repeating-linear-gradient(0deg, rgba(153, 246, 228, 0.16) 0px, rgba(153, 246, 228, 0.16) 1.5px, transparent 1.5px, transparent 8px), linear-gradient(148deg, #134e4a 0%, #0e7490 60%, #083344 100%)",
+    border: "#99f6e4",
+    accent: "rgba(153, 246, 228, 0.88)",
+    text: "#f0fdfa"
+  },
+  {
+    slug: "kilim-band-weave",
+    label: "Kilim Band Weave",
+    bg: "repeating-linear-gradient(0deg, #7f1d1d 0px, #7f1d1d 8px, #f59e0b 8px, #f59e0b 12px, #1e3a8a 12px, #1e3a8a 22px, #fef3c7 22px, #fef3c7 25px), repeating-linear-gradient(90deg, rgba(15, 23, 42, 0.25) 0px, rgba(15, 23, 42, 0.25) 3px, transparent 3px, transparent 9px)",
+    border: "#fef3c7",
+    accent: "rgba(254, 243, 199, 0.9)",
+    text: "#fffbeb"
+  },
+  {
+    slug: "ledger-parchment-back",
+    label: "Ledger Parchment",
+    bg: "repeating-linear-gradient(45deg, rgba(250, 204, 21, 0.22) 0px, rgba(250, 204, 21, 0.22) 2px, transparent 2px, transparent 9px), repeating-linear-gradient(-45deg, rgba(146, 64, 14, 0.2) 0px, rgba(146, 64, 14, 0.2) 1px, transparent 1px, transparent 9px), linear-gradient(150deg, #1b3b36 0%, #3f2814 55%, #1c1917 100%)",
+    border: "#eab308",
+    accent: "rgba(250, 204, 21, 0.9)",
+    text: "#fef9c3"
+  },
+  {
+    slug: "marigold-ink-burst",
+    label: "Marigold Ink Burst",
+    bg: "repeating-conic-gradient(from 0deg, rgba(15, 23, 42, 0.28) 0deg 10deg, transparent 10deg 20deg), radial-gradient(circle at center, #fef08a 0%, #f59e0b 58%, #b45309 100%)",
+    border: "#0f172a",
+    accent: "rgba(15, 23, 42, 0.85)",
+    text: "#0f172a"
+  },
+  {
+    slug: "matcha-lacquer",
+    label: "Matcha Lacquer",
+    bg: "repeating-linear-gradient(90deg, rgba(254, 249, 195, 0.2) 0px, rgba(254, 249, 195, 0.2) 1.5px, transparent 1.5px, transparent 8px), repeating-linear-gradient(0deg, rgba(20, 83, 45, 0.35) 0px, rgba(20, 83, 45, 0.35) 4px, transparent 4px, transparent 16px), linear-gradient(150deg, #65a30d 0%, #14532d 65%, #052e16 100%)",
+    border: "#fef08a",
+    accent: "rgba(254, 240, 138, 0.88)",
+    text: "#f7fee7"
+  },
+  {
+    slug: "midnight-botanical",
+    label: "Midnight Botanical",
+    bg: "radial-gradient(ellipse 14px 7px at 25% 30%, rgba(134, 239, 172, 0.35), transparent 70%), radial-gradient(ellipse 14px 7px at 75% 70%, rgba(45, 212, 191, 0.32), transparent 70%), linear-gradient(160deg, #0f2922 0%, #050f0d 100%)",
+    bgSize: "28px 28px, 28px 28px, cover",
+    border: "#86efac",
+    accent: "rgba(134, 239, 172, 0.88)",
+    text: "#f0fdf4"
+  },
+  {
+    slug: "molten-plum-foil",
+    label: "Molten Plum Foil",
+    bg: "repeating-linear-gradient(60deg, rgba(251, 146, 60, 0.24) 0px, rgba(251, 146, 60, 0.24) 2px, transparent 2px, transparent 9px), linear-gradient(155deg, #fb923c 0%, #9d174d 45%, #2e1065 100%)",
+    border: "#fed7aa",
+    accent: "rgba(253, 186, 116, 0.92)",
+    text: "#fff7ed"
+  },
+  {
+    slug: "moss-circuit-back",
+    label: "Moss Circuit Trace",
+    bg: "repeating-linear-gradient(90deg, rgba(163, 230, 53, 0.24) 0px, rgba(163, 230, 53, 0.24) 2px, transparent 2px, transparent 10px), repeating-linear-gradient(0deg, rgba(52, 211, 153, 0.2) 0px, rgba(52, 211, 153, 0.2) 2px, transparent 2px, transparent 10px), linear-gradient(150deg, #14532d 0%, #166534 34%, #9333ea 74%, #3b0764 100%)",
+    border: "#bbf7d0",
+    accent: "rgba(134, 239, 172, 0.92)",
+    text: "#f0fdf4"
+  },
+  {
+    slug: "neon-arcade-back",
+    label: "Neon Arcade Grid",
+    bg: "repeating-linear-gradient(0deg, rgba(0, 245, 255, 0.28) 0px, rgba(0, 245, 255, 0.28) 1.5px, transparent 1.5px, transparent 9px), repeating-linear-gradient(90deg, rgba(255, 42, 133, 0.28) 0px, rgba(255, 42, 133, 0.28) 1.5px, transparent 1.5px, transparent 9px), linear-gradient(145deg, #ff007f 0%, #7928ca 52%, #00f5d4 100%)",
+    border: "#fdf4ff",
+    accent: "rgba(254, 240, 138, 0.95)",
+    text: "#090714"
+  },
+  {
+    slug: "nordic-frost-lattice",
+    label: "Nordic Frost Lattice",
+    bg: "repeating-linear-gradient(45deg, rgba(224, 242, 254, 0.32) 0px, rgba(224, 242, 254, 0.32) 2px, transparent 2px, transparent 12px), repeating-linear-gradient(-45deg, rgba(125, 211, 252, 0.26) 0px, rgba(125, 211, 252, 0.26) 2px, transparent 2px, transparent 12px), linear-gradient(155deg, #0f172a 0%, #1d4ed8 60%, #38bdf8 100%)",
+    border: "#e0f2fe",
+    accent: "rgba(224, 242, 254, 0.92)",
+    text: "#f0f9ff"
+  },
+  {
+    slug: "obsidian-gold",
+    label: "Obsidian & Gold",
+    bg: "repeating-linear-gradient(45deg, rgba(250, 204, 21, 0.14) 0px, rgba(250, 204, 21, 0.14) 1.5px, transparent 1.5px, transparent 9px), linear-gradient(155deg, #09090b 0%, #18181b 52%, #ca8a04 100%)",
+    border: "#eab308",
+    accent: "rgba(250, 204, 21, 0.88)",
+    text: "#fef9c3"
+  },
+  {
+    slug: "origami-facets",
+    label: "Origami Facets",
+    bg: "linear-gradient(135deg, rgba(56, 189, 248, 0.45) 0%, transparent 50%), linear-gradient(225deg, rgba(250, 204, 21, 0.35) 0%, transparent 52%), linear-gradient(315deg, rgba(244, 114, 182, 0.4) 0%, #111827 68%)",
+    bgSize: "36px 36px, 36px 36px, cover",
+    border: "#e2e8f0",
+    accent: "rgba(226, 232, 240, 0.88)",
+    text: "#f8fafc"
+  },
+  {
+    slug: "pastel-confetti-slate",
+    label: "Pastel Confetti Slate",
+    bg: "radial-gradient(circle at 18% 28%, rgba(251, 207, 232, 0.65) 2.5px, transparent 3px), radial-gradient(circle at 72% 22%, rgba(165, 243, 252, 0.65) 2.5px, transparent 3px), radial-gradient(circle at 48% 76%, rgba(254, 240, 138, 0.7) 2.5px, transparent 3px), linear-gradient(160deg, #1e293b 0%, #090d16 100%)",
+    bgSize: "30px 30px, 30px 30px, 30px 30px, cover",
+    border: "#e2e8f0",
+    accent: "rgba(248, 250, 252, 0.88)",
+    text: "#f8fafc"
+  },
+  {
+    slug: "pearl-gold-filigree",
+    label: "Pearl Gold Filigree",
+    bg: "repeating-linear-gradient(45deg, rgba(212, 175, 55, 0.22) 0px, rgba(212, 175, 55, 0.22) 2px, transparent 2px, transparent 9px), repeating-linear-gradient(-45deg, rgba(180, 134, 24, 0.14) 0px, rgba(180, 134, 24, 0.14) 1.5px, transparent 1.5px, transparent 9px), radial-gradient(circle at 50% 35%, #ffffff 0%, #fbf6e9 55%, #e6d5b2 100%)",
+    border: "#d4af37",
+    accent: "rgba(180, 134, 24, 0.85)",
+    text: "#78530d"
+  },
+  {
+    slug: "persian-tile",
+    label: "Persian Tile",
+    bg: "repeating-conic-gradient(from 45deg, rgba(255, 255, 255, 0.32) 0deg 90deg, rgba(24, 24, 27, 0.42) 90deg 180deg), radial-gradient(circle at center, #f4f4f5 0%, #52525b 58%, #09090b 100%)",
+    bgSize: "22px 22px, cover",
+    border: "#fafafa",
+    accent: "rgba(250, 250, 250, 0.9)",
+    text: "#09090b"
+  },
+  {
+    slug: "pocket-crest-css",
+    label: "Pocket Crest (CSS)",
+    bg: [
+      "radial-gradient(circle at 50% 50%, #f8fafc 0 11%, #0f172a 11% 15.5%, transparent 16%)",
+      "linear-gradient(180deg, transparent 47.5%, #0f172a 47.5% 52.5%, transparent 52.5%)",
+      "radial-gradient(circle at 50% 50%, rgba(250, 204, 21, 0.28) 0%, rgba(56, 189, 248, 0.14) 42%, transparent 72%)",
+      "repeating-linear-gradient(45deg, rgba(255,255,255,0.06) 0 2px, transparent 2px 9px)",
+      "radial-gradient(ellipse at 50% 35%, #2563eb 0%, #1e3a8a 58%, #0f172a 100%)"
+    ].join(", "),
+    bgSize: "100% 100%",
+    bgPos: "center",
+    border: "#eab308",
+    accent: "rgba(250, 204, 21, 0.85)",
+    text: "#fef08a"
+  },
+  {
+    slug: "solaris-stained-rose",
+    label: "Solaris Rose",
+    bg: "repeating-conic-gradient(from 0deg, rgba(254, 240, 138, 0.34) 0deg 18deg, rgba(244, 63, 94, 0.25) 18deg 36deg), radial-gradient(circle at center, #fda4af 0%, #be123c 55%, #4c0519 100%)",
+    border: "#fef08a",
+    accent: "rgba(254, 240, 138, 0.92)",
+    text: "#fff1f2"
+  },
+  {
+    slug: "split-vault-duotone",
+    label: "Split Vault Duotone",
+    bg: "repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.14) 0px, rgba(255, 255, 255, 0.14) 2px, transparent 2px, transparent 10px), linear-gradient(90deg, #0f766e 0%, #0f766e 49%, #f59e0b 51%, #b45309 100%)",
+    border: "#fef3c7",
+    accent: "rgba(254, 243, 199, 0.92)",
+    text: "#fffdf8"
+  },
+  {
+    slug: "stained-glass-cobalt",
+    label: "Stained Glass Cobalt",
+    bg: "linear-gradient(135deg, rgba(244, 114, 182, 0.56) 25%, transparent 25%), linear-gradient(225deg, rgba(251, 113, 133, 0.5) 25%, transparent 25%), linear-gradient(45deg, rgba(254, 240, 138, 0.34) 25%, transparent 25%), linear-gradient(315deg, rgba(192, 132, 252, 0.44) 25%, #3b82f6 25%)",
+    bgSize: "20px 20px",
+    bgPos: "10px 0, 10px 0, 0 0, 0 0",
+    border: "#fbcfe8",
+    accent: "rgba(251, 207, 232, 0.94)",
+    text: "#ffffff"
+  },
+  {
+    slug: "synthwave-horizon",
+    label: "Synthwave Horizon",
+    bg: "repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.16) 0px, rgba(255, 255, 255, 0.16) 2px, transparent 2px, transparent 10px), linear-gradient(180deg, #160b2e 0%, #701a75 48%, #f97316 76%, #fde047 100%)",
+    border: "#67e8f9",
+    accent: "rgba(103, 232, 249, 0.9)",
+    text: "#fdf4ff"
+  },
+  {
+    slug: "topo-contour-lime",
+    label: "Topo Contour Lime",
+    bg: "repeating-radial-gradient(ellipse 38px 22px at 35% 40%, transparent 0px, transparent 9px, rgba(163, 230, 53, 0.42) 10px, rgba(163, 230, 53, 0.42) 11.5px, transparent 12.5px), linear-gradient(160deg, #132a13 0%, #06120b 100%)",
+    bgSize: "85px 60px, cover",
+    border: "#bef264",
+    accent: "rgba(190, 242, 100, 0.92)",
+    text: "#f7fee7"
+  },
+  {
+    slug: "ultraviolet-candy",
+    label: "Ultraviolet Candy",
+    bg: "repeating-linear-gradient(45deg, rgba(56, 189, 248, 0.26) 0px, rgba(56, 189, 248, 0.26) 3px, rgba(244, 114, 182, 0.22) 3px, rgba(244, 114, 182, 0.22) 6px, transparent 6px, transparent 14px), linear-gradient(145deg, #4f46e5 0%, #9333ea 55%, #db2777 100%)",
+    border: "#f5d0fe",
+    accent: "rgba(253, 224, 71, 0.9)",
+    text: "#ffffff"
+  },
+  {
+    slug: "velvet-abyss-rings",
+    label: "Velvet Abyss Rings",
+    bg: "repeating-radial-gradient(circle at 50% 50%, rgba(192, 132, 252, 0.32) 0px, rgba(192, 132, 252, 0.32) 2px, transparent 2px, transparent 9px, rgba(45, 212, 191, 0.24) 9px, rgba(45, 212, 191, 0.24) 10.5px, transparent 10.5px, transparent 18px), linear-gradient(160deg, #1e1035 0%, #060913 100%)",
+    border: "#e9d5ff",
+    accent: "rgba(94, 234, 212, 0.92)",
+    text: "#faf5ff"
+  },
+  {
+    slug: "velvet-quilt",
+    label: "Velvet Quilt",
+    bg: "radial-gradient(circle at center, rgba(227, 197, 136, 0.34) 1.4px, transparent 1.6px), linear-gradient(135deg, rgba(255, 240, 214, 0.08) 25%, transparent 25%), linear-gradient(225deg, rgba(255, 240, 214, 0.08) 25%, transparent 25%), linear-gradient(315deg, rgba(255, 240, 214, 0.08) 25%, transparent 25%), linear-gradient(45deg, rgba(255, 240, 214, 0.08) 25%, transparent 25%), radial-gradient(circle at 50% 45%, #732234 0%, #380e17 100%)",
+    bgSize: "18px 18px, 18px 18px, 18px 18px, 18px 18px, 18px 18px, cover",
+    bgPos: "9px 9px, 9px 0, 9px 0, 0 0, 0 0, center",
+    border: "#e3c588",
+    accent: "rgba(227, 197, 136, 0.68)",
+    text: "#fbf7f0"
+  },
+  {
+    slug: "violet-plum-back",
+    label: "Violet Plum",
+    bg: "repeating-linear-gradient(30deg, rgba(46, 16, 101, 0.22) 0px, rgba(46, 16, 101, 0.22) 2px, transparent 2px, transparent 8px), repeating-linear-gradient(-30deg, rgba(255, 255, 255, 0.22) 0px, rgba(255, 255, 255, 0.22) 1.5px, transparent 1.5px, transparent 10px), radial-gradient(circle at 30% 25%, #f5d0fe 0%, #e879f9 48%, #a21caf 100%)",
+    border: "#2e1065",
+    accent: "rgba(46, 16, 101, 0.85)",
+    text: "#1e0938"
+  },
+  {
+    slug: "velvet-royale-back",
+    label: "Velvet Royale Crest",
+    bg: "repeating-linear-gradient(45deg, rgba(245, 208, 97, 0.22) 0px, rgba(245, 208, 97, 0.22) 2px, transparent 2px, transparent 8px), linear-gradient(150deg, #4a044e 0%, #7e22ce 55%, #3b0764 100%)",
+    border: "#f5d061",
+    accent: "rgba(245, 208, 97, 0.9)",
+    text: "#fff7ed"
+  },
+  {
+    slug: "wasabi-vermilion-weave",
+    label: "Wasabi & Vermilion",
+    bg: "repeating-linear-gradient(90deg, rgba(254, 240, 138, 0.22) 0px, rgba(254, 240, 138, 0.22) 2px, transparent 2px, transparent 8px), repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.12) 0px, rgba(255, 255, 255, 0.12) 1.5px, transparent 1.5px, transparent 12px), linear-gradient(152deg, #a3e635 0%, #15803d 42%, #ea580c 78%, #9a3412 100%)",
+    border: "#fef08a",
+    accent: "rgba(254, 240, 138, 0.9)",
+    text: "#fff7ed"
+  },
+  {
+    slug: "acid-chartreuse-op",
+    label: "Acid Chartreuse Op",
+    bg: "repeating-linear-gradient(45deg, rgba(9, 13, 11, 0.45) 0px, rgba(9, 13, 11, 0.45) 4px, transparent 4px, transparent 10px), linear-gradient(150deg, #d9f99d 0%, #84cc16 55%, #3f6212 100%)",
+    border: "#ecfccb",
+    accent: "rgba(236, 252, 203, 0.92)",
+    text: "#090d0b"
+  },
+  {
+    slug: "apricot-sunbeam-back",
+    label: "Apricot Sunbeam",
+    bg: "repeating-conic-gradient(from 0deg, rgba(254, 215, 170, 0.24) 0deg 15deg, rgba(30, 58, 138, 0.18) 15deg 30deg), linear-gradient(145deg, #1e3a8a 0%, #0284c7 65%, #f97316 100%)",
+    border: "#fed7aa",
+    accent: "rgba(254, 215, 170, 0.9)",
+    text: "#f0f9ff"
+  },
+  {
+    slug: "art-deco-fan",
+    label: "Art Deco Fan",
+    bg: "radial-gradient(circle at 50% 100%, transparent 14px, rgba(250, 204, 21, 0.28) 15px, rgba(250, 204, 21, 0.28) 17px, transparent 18px, transparent 28px, rgba(250, 204, 21, 0.2) 29px, rgba(250, 204, 21, 0.2) 31px, transparent 32px), linear-gradient(170deg, #132a4a 0%, #071222 100%)",
+    bgSize: "48px 36px, cover",
+    bgPos: "0 0, center",
+    border: "#fde047",
+    accent: "rgba(250, 204, 21, 0.9)",
+    text: "#fefce8"
+  },
+  {
+    slug: "aurora-bands",
+    label: "Aurora Bands",
+    bg: "linear-gradient(125deg, rgba(52, 211, 153, 0.28) 0%, rgba(56, 189, 248, 0.14) 38%, rgba(168, 85, 247, 0.26) 72%, transparent 100%), radial-gradient(circle at 80% 20%, rgba(251, 113, 133, 0.22), transparent 55%), linear-gradient(180deg, #0b1017 0%, #131c29 100%)",
+    bgSize: "cover, cover, cover",
+    bgPos: "center, center, center",
+    border: "#6ee7b7",
+    accent: "rgba(103, 232, 249, 0.75)",
+    text: "#ecfdf5"
+  },
+  {
+    slug: "aurora-ribbon",
+    label: "Aurora Ribbon",
+    bg: "repeating-linear-gradient(-28deg, rgba(167, 243, 208, 0.22) 0px, rgba(167, 243, 208, 0.22) 3px, transparent 3px, transparent 13px), linear-gradient(140deg, #064e3b 0%, #0d9488 38%, #6366f1 74%, #c026d3 100%)",
+    border: "#a7f3d0",
+    accent: "rgba(167, 243, 208, 0.92)",
+    text: "#ecfdf5"
+  },
+  {
+    slug: "azulejo-tile",
+    label: "Azulejo Tile",
+    bg: "radial-gradient(circle at 0 0, transparent 7px, rgba(245, 248, 252, 0.22) 7.5px, rgba(245, 248, 252, 0.22) 9px, transparent 9.5px), radial-gradient(circle at 100% 100%, transparent 7px, rgba(245, 248, 252, 0.22) 7.5px, rgba(245, 248, 252, 0.22) 9px, transparent 9.5px), radial-gradient(circle at 50% 50%, rgba(224, 159, 62, 0.45) 2px, transparent 2.5px), linear-gradient(145deg, #1e40af 0%, #172554 100%)",
+    bgSize: "22px 22px, 22px 22px, 22px 22px, cover",
+    bgPos: "0 0, 0 0, 0 0, center",
+    border: "#dbeafe",
+    accent: "rgba(224, 159, 62, 0.8)",
+    text: "#f8fafc"
+  },
+  {
+    slug: "baja-sunset-sunburst",
+    label: "Baja Sunset Sunburst",
+    bg: "repeating-conic-gradient(from 270deg at 50% 100%, rgba(45, 212, 191, 0.28) 0deg 11deg, rgba(251, 146, 60, 0.22) 11deg 22deg), linear-gradient(180deg, #0f3e46 0%, #0d9488 44%, #f97316 75%, #fde047 100%)",
+    border: "#2dd4bf",
+    accent: "rgba(45, 212, 191, 0.9)",
+    text: "#f0fdfa"
+  },
+  {
+    slug: "candy-harlequin",
+    label: "Candy Harlequin",
+    bg: "linear-gradient(135deg, rgba(250, 204, 21, 0.34) 25%, transparent 25%), linear-gradient(225deg, rgba(34, 211, 238, 0.34) 25%, transparent 25%), linear-gradient(45deg, rgba(244, 114, 182, 0.34) 25%, transparent 25%), linear-gradient(315deg, rgba(167, 139, 250, 0.34) 25%, #18181b 25%)",
+    bgSize: "20px 20px",
+    bgPos: "10px 0, 10px 0, 0 0, 0 0",
+    border: "#fef08a",
+    accent: "rgba(254, 240, 138, 0.92)",
+    text: "#ffffff"
+  },
+  {
+    slug: "casino-chip-ticks",
+    label: "Casino Chip Ticks",
+    bg: "repeating-conic-gradient(from 0deg, #e11d48 0deg 15deg, #fef3c7 15deg 22deg, #e11d48 22deg 45deg, #111827 45deg 52deg), radial-gradient(circle at center, #111827 0%, #111827 42%, transparent 43%)",
+    border: "#fde68a",
+    accent: "rgba(253, 230, 138, 0.92)",
+    text: "#fff1f2"
+  },
+  {
+    slug: "cerulean-tiles-back",
+    label: "Cerulean Sunset",
+    bg: "repeating-radial-gradient(circle at 50% 50%, rgba(255, 237, 213, 0.24) 0px, rgba(255, 237, 213, 0.24) 2px, transparent 2px, transparent 10px), repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.08) 0px, rgba(255, 255, 255, 0.08) 1.5px, transparent 1.5px, transparent 9px), linear-gradient(152deg, #fb923c 0%, #e11d48 52%, #4c1d95 100%)",
+    border: "#ffedd5",
+    accent: "rgba(255, 237, 213, 0.9)",
+    text: "#fff7ed"
+  },
+  
+  
+  
     ];
   </script>
 
@@ -418,7 +650,6 @@
       injectCardBackStyles(themes);
 
       const bar = document.getElementById("buttonBar");
-      const activeSlugEl = document.getElementById("activeSlug");
       const themeCountEl = document.getElementById("themeCount");
       const copyBtn = document.getElementById("copyChunkBtn");
 
@@ -433,7 +664,6 @@
         btn.textContent = formatCardBackLabel(theme);
         btn.onclick = () => {
           document.body.dataset.cardBack = theme.slug;
-          activeSlugEl.textContent = theme.slug;
           bar.querySelectorAll("button.theme-btn").forEach(b => b.classList.toggle("active", b === btn));
         };
         bar.appendChild(btn);

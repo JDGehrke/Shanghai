@@ -15,14 +15,14 @@ app = FastAPI()
 # =============================================================================
 # 0. Time and Round Variables
 # =============================================================================
-CARDS_DEALT = 7
+CARDS_DEALT = 11
 
 DEAL_MINIGAME_SECONDS = 10
-EVAL_WINDOW_SECONDS = 5
+EVAL_WINDOW_SECONDS = 15
 BUY_WINDOW_SECONDS = 5
 
-SPIN_DURATION_SECONDS = 3
-GAME_START_COUNTDOWN_SECONDS = 3
+SPIN_DURATION_SECONDS = 2.5
+GAME_START_COUNTDOWN_SECONDS = 5
 NEXT_ROUND_COUNTDOWN_SECONDS = 3
 ROUND_END_PAUSE_SECONDS = 3
 
@@ -30,10 +30,10 @@ ROUND_CONTRACTS = {
     1: [{"type": "Set", "size": 3}, {"type": "Set", "size": 3}],
     2: [{"type": "Set", "size": 3}, {"type": "Run", "size": 4}],
     3: [{"type": "Run", "size": 4}, {"type": "Run", "size": 4}],
-    #4: [{"type": "Set", "size": 3}, {"type": "Set", "size": 3}, {"type": "Set", "size": 3}],
-    #5: [{"type": "Set", "size": 3}, {"type": "Run", "size": 7}],
-    #6: [{"type": "Set", "size": 3}, {"type": "Set", "size": 3}, {"type": "Run", "size": 5}],
-    #7: [{"type": "Run", "size": 4}, {"type": "Run", "size": 4}, {"type": "Run", "size": 4}],
+    4: [{"type": "Set", "size": 3}, {"type": "Set", "size": 3}, {"type": "Set", "size": 3}],
+    5: [{"type": "Set", "size": 3}, {"type": "Run", "size": 7}],
+    6: [{"type": "Set", "size": 3}, {"type": "Set", "size": 3}, {"type": "Run", "size": 5}],
+    7: [{"type": "Run", "size": 4}, {"type": "Run", "size": 4}, {"type": "Run", "size": 4}],
     #8: [{"type": "Set", "size": 3}, {"type": "Run", "size": 10}],
     #9: [{"type": "Set", "size": 3}, {"type": "Set", "size": 3}, {"type": "Set", "size": 3}, {"type": "Run", "size": 5}]
     #10: [{"type": "Run", "size": 5}, {"type": "Run", "size": 5}, {"type": "Run", "size": 5}],
@@ -411,6 +411,8 @@ class GameRoom:
         self._dealing_task: Optional[asyncio.Task] = None
         self._minigame_task: Optional[asyncio.Task] = None
         self.deal_meter_locked_event: asyncio.Event = asyncio.Event()
+        self._deal_animation_pending: set = set()
+        self._deal_animation_done_event: asyncio.Event = asyncio.Event()
         self._deal_lock_transition_task: Optional[asyncio.Task] = None
         self.deal_minigame = {
             "active": False,
@@ -419,6 +421,20 @@ class GameRoom:
             "cards_per_player": CARDS_DEALT,
             "seq": 0,
         }
+
+        # Shanghai call state (active during a buy window)
+        self.shanghai_active: bool = False
+        self.shanghai_phase: Optional[str] = None          # "choose_meld" | "discard" | None
+        self.shanghai_caller: Optional[str] = None
+        self.shanghai_discarder: Optional[str] = None
+        self.shanghai_card: Optional[Card] = None
+        self.shanghai_used_on_discard = None
+        self.shanghai_locked_players: set = set()
+        self.shanghai_valid_targets: List[str] = []       # ["ownerName:meldIdx", ...]
+        self.shanghai_reopen_count: int = 0
+        self.shanghai_max_reopens: int = 1
+        self._shanghai_saved_buy_remaining: float = 0.0
+        self._shanghai_saved_buy_interested: List[str] = []
 
     def cancel_countdown(self):
         self.countdown = 0
@@ -476,6 +492,7 @@ class GameRoom:
         """Hold 1.5s after lock so dealer sees outcome, then deal & emit center CLEAN DEAL stamp."""
         try:
             self.deal_seq += 1
+            self.shanghai_locked_players.clear()
             cards_per_player = CARDS_DEALT
             player_count = max(1, len(self.players))
             total_dealt_target = cards_per_player * player_count
@@ -545,12 +562,19 @@ class GameRoom:
                 self._deal_lock_transition_task.cancel()
             self._deal_lock_transition_task = None
 
+            self._deal_animation_pending = set(self.connections).intersection(self.players)
+            self._deal_animation_done_event.clear()
+            if not self._deal_animation_pending:
+                self._deal_animation_done_event.set()
+
             # 3. Deal cards, attach center-card CLEAN DEAL stamp with unified duration, start PLAYING
             self.deal_minigame["active"] = False
             self.deal_minigame["dealing"] = True
             self.minigame_ends_at = 0.0
             self._deal_round_cards()
-            self.eval_window_open = True
+            # Keep evaluation closed while the client side deal animation is running.
+            # The countdown starts only after the dealing phase ends below.
+            self.eval_window_open = False
             self.status = "PLAYING"
 
             clean_deal_player = (
@@ -567,10 +591,12 @@ class GameRoom:
 
             await self.broadcast_state()
 
-            order_count = len(self.player_order) if self.player_order else player_count
-            total_deal_seconds = order_count * cards_per_player * 0.085 + 0.35 + 0.15
-            if total_deal_seconds > 0:
-                await asyncio.sleep(total_deal_seconds)
+            # Wait for each connected browser to finish landing its dealt card backs.
+            # A timeout keeps the room moving if a client disappears mid-animation.
+            try:
+                await asyncio.wait_for(self._deal_animation_done_event.wait(), timeout=8.0)
+            except asyncio.TimeoutError:
+                pass
 
             self.deal_minigame["dealing"] = False
             if self.status == "PLAYING" and self.pile:
@@ -605,7 +631,9 @@ class GameRoom:
     def _complete_turn_after_discard(self, username: str, player: Player, discarded: Card) -> bool:
         """Append discard to pile, advance turn or end round. Returns True if round ended."""
         self.pile.append(discarded)
+        self.shanghai_used_on_discard = None
         self.last_discard_by_player[username] = (discarded.value, discarded.suit)
+        self.record_table_event(username, "DISCARD", duration=1.5, card=discarded.to_dict())
         self.discard_blocked_for_turn = False
         self._bot_draw_ready_at = None
         player.has_drawn = False
@@ -674,7 +702,7 @@ class GameRoom:
 
     def schedule_bot_tick(self, delay: float = 1.5):
         """Schedule a single non-overlapping bot step after a pacing delay."""
-        if self.eval_window_open:
+        if self.eval_window_open or self.shanghai_active:
             return
         if self.status not in ("PLAYING", "ROUND_END"):
             return
@@ -700,7 +728,7 @@ class GameRoom:
 
     async def _step_bots_once(self) -> bool:
         """Perform at most one bot action (between-round ready or active turn). Returns True if state changed."""
-        if self.eval_window_open:
+        if self.eval_window_open or self.shanghai_active or self.deal_minigame.get("dealing"):
             return False
 
         if self.status == "PLAYING" and self.buy_window_open and not self.eval_window_open:
@@ -781,7 +809,7 @@ class GameRoom:
             return True
 
         if actor.hand:
-            discard_idx = self._choose_bot_discard_index(actor.hand)
+            discard_idx = self._choose_bot_discard_index(actor.hand, actor)
             discarded = actor.hand.pop(discard_idx)
             self._complete_turn_after_discard(actor_name, actor, discarded)
             await self.broadcast_state()
@@ -947,8 +975,10 @@ class GameRoom:
         if self.buy_window_open:
             self.cancel_buy_window()
 
-        player.hand.append(self.pile.pop())
+        picked_card = self.pile.pop()
+        player.hand.append(picked_card)
         player.has_drawn = True
+        self.record_table_event(actor_name, "DRAW_FROM_PILE", card=picked_card.to_dict())
         return True
 
     def _card_keep_value_for_bot(
@@ -985,11 +1015,26 @@ class GameRoom:
         if not hand:
             return 0
         temp_player = player if player is not None else Player(hand)
-        best_idx = 0
-        best_keep_key = self._card_keep_value_for_bot(temp_player, hand[0], 0)
+        playable_indices = {
+            idx
+            for idx, card in enumerate(hand)
+            if any(
+                self._can_lay_off_on_meld(meld, card)
+                for owner in self.players.values()
+                for meld in owner.table
+            )
+        }
+        discardable_indices = [idx for idx in range(len(hand)) if idx not in playable_indices]
+        candidate_indices = discardable_indices or list(range(len(hand)))
+        player_name = self._bot_name_for_player(temp_player)
 
-        for idx in range(1, len(hand)):
-            key = self._card_keep_value_for_bot(temp_player, hand[idx], idx)
+        best_idx = candidate_indices[0]
+        best_keep_key = self._card_keep_value_for_bot(
+            temp_player, hand[best_idx], best_idx, player_name=player_name
+        )
+
+        for idx in candidate_indices[1:]:
+            key = self._card_keep_value_for_bot(temp_player, hand[idx], idx, player_name=player_name)
             if key < best_keep_key:
                 best_keep_key = key
                 best_idx = idx
@@ -1097,12 +1142,14 @@ class GameRoom:
     async def _buy_window_countdown(self, duration: float):
         try:
             await asyncio.sleep(duration)
+            if self.shanghai_active:
+                return
             await self.resolve_buy_window()
         except asyncio.CancelledError:
             pass
 
     async def resolve_buy_window(self):
-        if not self.buy_window_open or self.eval_window_open:
+        if not self.buy_window_open or self.eval_window_open or self.shanghai_active:
             return
 
         interested_set = set(self.buy_interested)
@@ -1146,6 +1193,62 @@ class GameRoom:
         if self.status == "PLAYING":
             self.schedule_bot_tick(1.5)
 
+    #Shanghai Functions 
+    def reset_shanghai_state(self):
+        self.shanghai_active = False
+        self.shanghai_phase = None
+        self.shanghai_caller = None
+        self.shanghai_discarder = None
+        self.shanghai_card = None
+        self.shanghai_valid_targets = []
+        self.shanghai_reopen_count = 0
+        self._shanghai_saved_buy_remaining = 0.0
+        self._shanghai_saved_buy_interested = []
+
+    def _can_lay_off_on_meld(self, meld: Dict, card: Card) -> bool:
+        meld_type = meld.get("type")
+        existing = list(meld.get("cards", []))
+        combined = existing + [card]
+        if meld_type == "Set":
+            return MeldValidator.validate_set(combined, allow_wild_majority=True, existing_cards=existing)
+        if meld_type == "Run":
+            return MeldValidator.validate_run(combined, allow_wild_majority=True)
+        return False
+
+    def _compute_shanghai_targets(self, card: Card) -> List[str]:
+        targets: List[str] = []
+        for owner_name in self.player_order:
+            owner = self.players.get(owner_name)
+            if not owner:
+                continue
+            for idx, meld in enumerate(owner.table):
+                if self._can_lay_off_on_meld(meld, card):
+                    targets.append(f"{owner_name}:{idx}")
+        return targets
+
+    def _pause_buy_window_for_shanghai(self):
+        self._shanghai_saved_buy_remaining = max(0.0, self.buy_window_ends_at - time.time())
+        self._shanghai_saved_buy_interested = list(self.buy_interested)
+        self.buy_window_open = False
+        self.buy_window_ends_at = 0.0
+        if self._buy_timer_task and not self._buy_timer_task.done():
+            self._buy_timer_task.cancel()
+        self._buy_timer_task = None
+        if self._bot_task and not self._bot_task.done():
+            self._bot_task.cancel()
+        self._bot_task = None
+
+    def _resume_buy_window_after_shanghai(self, duration: Optional[float] = None, clear_interested: bool = False):
+        if self.status != "PLAYING" or not self.pile:
+            return
+        rem = duration if duration is not None else max(2.0, self._shanghai_saved_buy_remaining)
+        self.buy_window_open = True
+        self.buy_window_ends_at = time.time() + rem
+        self.buy_interested = [] if clear_interested else list(self._shanghai_saved_buy_interested)
+        self._shanghai_saved_buy_remaining = 0.0
+        self._shanghai_saved_buy_interested = []
+        self._buy_timer_task = asyncio.create_task(self._buy_window_countdown(rem))
+
     def cancel_eval_window(self):
         self.eval_window_open = False
         self.eval_window_ends_at = 0.0
@@ -1156,6 +1259,7 @@ class GameRoom:
     def open_eval_window(self, duration: float = EVAL_WINDOW_SECONDS):
         self.cancel_eval_window()
         self.cancel_buy_window()
+        self.reset_shanghai_state()
         if self.status != "PLAYING" or not self.pile:
             return
         self.eval_window_open = True
@@ -1191,6 +1295,9 @@ class GameRoom:
 
     def remove_connection(self, username: str):
         self.connections.pop(username, None)
+        self._deal_animation_pending.discard(username)
+        if not self._deal_animation_pending:
+            self._deal_animation_done_event.set()
         if username in self.buy_interested:
             self.buy_interested.remove(username)
 
@@ -1287,6 +1394,7 @@ class GameRoom:
         self.cancel_round_pause()
         self.cancel_deal_phases()
         self.cancel_countdown()
+        self.reset_shanghai_state()
         if self._deal_lock_transition_task and not self._deal_lock_transition_task.done():
             self._deal_lock_transition_task.cancel()
         self._deal_lock_transition_task = None
@@ -1324,7 +1432,7 @@ class GameRoom:
             self._round_pause_task.cancel()
         self._round_pause_task = None
 
-    def record_table_event(self, player_name: str, kind: str, duration: float = 2.0):
+    def record_table_event(self, player_name: str, kind: str, duration: float = 2.0, card: Optional[Dict] = None):
         self._event_seq += 1
         self.recent_event = {
             "player": player_name,
@@ -1332,6 +1440,8 @@ class GameRoom:
             "seq": self._event_seq,
             "expires_at": time.time() + duration,
         }
+        if card is not None:
+            self.recent_event["card"] = card
 
     def _build_round_summary(self, out_player_name: str) -> List[Dict]:
         summary_rows = []
@@ -1505,6 +1615,18 @@ class GameRoom:
                 "game_start_countdown_seconds": GAME_START_COUNTDOWN_SECONDS,
                 "next_round_countdown_seconds": NEXT_ROUND_COUNTDOWN_SECONDS,
             },
+            "shanghai": {
+                "active": self.shanghai_active,
+                "phase": self.shanghai_phase,
+                "callerId": self.shanghai_caller,
+                "discarderId": self.shanghai_discarder,
+                "discardCard": self.shanghai_card.returns() if self.shanghai_card else None,
+                "validMeldTargets": list(self.shanghai_valid_targets),
+                "reopenCount": self.shanghai_reopen_count,
+                "maxReopens": self.shanghai_max_reopens,
+                "calledForCurrentDiscard": bool(self.shanghai_used_on_discard),
+                "lockedPlayers": sorted(self.shanghai_locked_players),
+            },
         }
 
     async def broadcast_state(self):
@@ -1662,6 +1784,18 @@ async def websocket_endpoint(websocket: WebSocket, room_id: str, username: str):
             action = json.loads(data)
             action_type = action.get("actionType")
 
+            if action_type == "DEAL_ANIMATION_DONE":
+                deal_seq = action.get("dealSeq")
+                if (
+                    room.status == "PLAYING"
+                    and room.deal_minigame.get("dealing")
+                    and deal_seq == room.deal_seq
+                    and username in room._deal_animation_pending
+                ):
+                    room._deal_animation_pending.discard(username)
+                    if not room._deal_animation_pending:
+                        room._deal_animation_done_event.set()
+
             if action_type == "TOGGLE_READY" and room.status in ("WAITING", "SPINNING", "COUNTDOWN"):
                 player = room.players.get(username)
                 if player:
@@ -1717,7 +1851,7 @@ async def websocket_endpoint(websocket: WebSocket, room_id: str, username: str):
                         await room.broadcast_state()
 
             elif action_type == "DRAW_FROM_DECK":
-                if room.status == "PLAYING" and room.current_turn_player() == username:
+                if room.status == "PLAYING" and not room.deal_minigame.get("dealing") and room.current_turn_player() == username:
                     if room.eval_window_open:
                         await websocket.send_json({
                             "type": "ERROR",
@@ -1737,7 +1871,7 @@ async def websocket_endpoint(websocket: WebSocket, room_id: str, username: str):
                         await room.broadcast_state()
 
             elif action_type == "DRAW_FROM_PILE":
-                if room.status == "PLAYING" and room.current_turn_player() == username:
+                if room.status == "PLAYING" and not room.deal_minigame.get("dealing") and room.current_turn_player() == username:
                     if room.eval_window_open:
                         await websocket.send_json({
                             "type": "ERROR",
@@ -1753,8 +1887,10 @@ async def websocket_endpoint(websocket: WebSocket, room_id: str, username: str):
                     player = room.players[username]
                     if not player.has_drawn and room.pile:
                         room.cancel_buy_window()
-                        player.hand.append(room.pile.pop())
+                        picked_card = room.pile.pop()
+                        player.hand.append(picked_card)
                         player.has_drawn = True
+                        room.record_table_event(username, "DRAW_FROM_PILE", card=picked_card.to_dict())
                         await room.broadcast_state()
 
             elif action_type == "DISCARD":
@@ -1764,7 +1900,108 @@ async def websocket_endpoint(websocket: WebSocket, room_id: str, username: str):
                     if player.has_drawn and isinstance(card_index, int) and 0 <= card_index < len(player.hand):
                         discarded = player.hand.pop(card_index)
                         room._complete_turn_after_discard(username, player, discarded)
+                        room.shanghai_used_on_discard = None
                         await room.broadcast_state()
+
+            elif action_type == "SHANGHAI_CALL":
+                caller = room.players.get(username)
+                active_turn = room.current_turn_player()
+                if (
+                    room.status == "PLAYING"
+                    and caller
+                    and room.buy_window_open
+                    and not room.shanghai_active
+                    and not room.shanghai_used_on_discard
+                    and username not in room.shanghai_locked_players
+                    and any(player.table for player in room.players.values())
+                    and room.pile
+                ):
+                    room.shanghai_used_on_discard = True
+                    top_card = room.pile[-1]
+                    targets = room._compute_shanghai_targets(top_card)
+                    if not targets:
+                        room.shanghai_locked_players.add(username)
+                        room.draw_single_deck_card(caller)
+                        room.record_table_event(username, "SHANGHAI_PENALTY", duration=1.5)
+                        await websocket.send_json({
+                            "type": "ERROR",
+                            "message": "Invalid Shanghai call! +1 penalty card.",
+                        })
+                        await room.broadcast_state()
+                        continue
+
+                    room._pause_buy_window_for_shanghai()
+                    room.shanghai_active = True
+                    room.shanghai_phase = "choose_meld"
+                    room.shanghai_caller = username
+                    room.shanghai_discarder = active_turn
+                    room.shanghai_card = top_card
+                    room.shanghai_valid_targets = targets
+                    room.record_table_event(username, "SHANGHAI", duration=1.5)
+                    await room.broadcast_state()
+
+            elif action_type == "SHANGHAI_SELECT_MELD":
+                if (
+                    room.status == "PLAYING"
+                    and room.shanghai_active
+                    and room.shanghai_phase == "choose_meld"
+                    and room.shanghai_caller == username
+                    and room.pile
+                ):
+                    target_player_name = action.get("targetPlayer")
+                    meld_index = action.get("meldIndex")
+                    target_key = f"{target_player_name}:{meld_index}"
+                    owner = room.players.get(target_player_name)
+
+                    if (
+                        target_key in room.shanghai_valid_targets
+                        and owner
+                        and isinstance(meld_index, int)
+                        and 0 <= meld_index < len(owner.table)
+                    ):
+                        card = room.pile.pop()
+                        meld = owner.table[meld_index]
+                        combined = list(meld["cards"]) + [card]
+                        meld["cards"] = MeldValidator.sort_meld(combined, meld["type"], wild_placement="high")
+                        room.shanghai_phase = "discard"
+                        room.shanghai_valid_targets = []
+                        await room.broadcast_state()
+
+            elif action_type == "SHANGHAI_DISCARD":
+                caller = room.players.get(username)
+                card_index = action.get("cardIndex")
+                if (
+                    room.status == "PLAYING"
+                    and caller
+                    and room.shanghai_active
+                    and room.shanghai_phase == "discard"
+                    and room.shanghai_caller == username
+                    and isinstance(card_index, int)
+                    and 0 <= card_index < len(caller.hand)
+                ):
+                    extra_discard = caller.hand.pop(card_index)
+                    room.pile.append(extra_discard)
+                    room.shanghai_used_on_discard = None
+                    room.record_table_event(username, "DISCARD", duration=1.0)
+                    room.last_discard_by_player[username] = (extra_discard.value, extra_discard.suit)
+
+                    reopen_allowed = room.shanghai_reopen_count < room.shanghai_max_reopens
+                    next_reopen_count = room.shanghai_reopen_count + 1
+                    room.reset_shanghai_state()
+
+                    if len(caller.hand) == 0:
+                        room.record_table_event(username, "OUT", duration=ROUND_END_PAUSE_SECONDS)
+                        room.finish_round(username)
+                    elif reopen_allowed:
+                        room.shanghai_reopen_count = next_reopen_count
+                        room._resume_buy_window_after_shanghai(duration=BUY_WINDOW_SECONDS, clear_interested=False)
+                    else:
+                        room.buy_window_open = False
+                        room.buy_window_ends_at = 0.0
+                        room.buy_interested = []
+                        room.schedule_bot_tick(0.75)
+
+                    await room.broadcast_state()
 
             elif action_type == "MINIGAME_SCORE":
                 if room.status == "MINIGAME" and username in room.players:

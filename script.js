@@ -51,6 +51,126 @@ let discardSpreadScrollOffset = 0;
 let activeDiscardPileEl = null;
 let lastSyncedPileTop = null;
 
+/* Shanghai Section */
+const SHANGHAI_CONFIG = {
+    botDelayMinMs: 1100,
+    botDelayMaxMs: 2400,
+    botMissChance: 0.35,          // 35% chance a bot misses a valid Shanghai
+    botFalseCallChance: 0.04,     // 4% chance a bot makes a bad call on an invalid discard
+    penaltyCards: 1,
+    maxReopensPerDiscard: 1       // prevents infinite Shanghai chains on one card
+};
+
+const shanghaiState = {
+    active: false,                // true while caller picks a meld or discards
+    phase: null,                  // "choose_meld" | "discard" | null
+    callerId: null,
+    discardCard: null,
+    validMeldTargets: [],         // array of { meldId, label } or meld indices
+    claimedForCurrentDiscard: false,
+    reopenCount: 0,
+    botTimers: []
+};
+
+let lastShanghaiDiscardKey = null;
+
+function getShanghaiDiscardKey(state) {
+    const pile = Array.isArray(state?.discard_pile) ? state.discard_pile : [];
+    const top = state?.pile_top || (pile.length ? pile[pile.length - 1] : null);
+    const topKey = top ? `${top.value ?? top.rank ?? ""}|${top.suit ?? ""}` : "empty";
+    const discardSeq = state?.discard_seq ?? pile.length;
+    return `${discardSeq}|${pile.length}|${topKey}`;
+}
+
+function isShanghaiBlockingGame(state) {
+    return Boolean(
+        state?.shanghai?.active ||
+        (shanghaiState.active && shanghaiState.claimedForCurrentDiscard)
+    );
+}
+
+// Replace the body with your existing meld-layoff validator so rules never diverge.
+function getValidShanghaiMeldTargets(card, tableMelds = []) {
+    if (!card || !Array.isArray(tableMelds)) return [];
+    const targets = [];
+    tableMelds.forEach((meld, idx) => {
+        if (typeof canLayOffOnMeld === "function" && canLayOffOnMeld(card, meld)) {
+            targets.push(meld.id ?? idx);
+        }
+    });
+    return targets;
+}
+
+function resetShanghaiForNewDiscard() {
+    clearShanghaiBotTimers();
+    shanghaiState.active = false;
+    shanghaiState.phase = null;
+    shanghaiState.callerId = null;
+    shanghaiState.discarderId = null;
+    shanghaiState.discardCard = null;
+    shanghaiState.validMeldTargets = [];
+    shanghaiState.claimedForCurrentDiscard = false;
+    shanghaiState.reopenCount = 0;
+}
+
+function canDrawNow(state, playerName) {
+    if (!state || state.status !== "PLAYING") return false;
+    const pData = state.players?.[playerName];
+    if (!pData || pData.has_drawn) return false;
+    if (state.current_turn !== playerName) return false;
+    // The active player may take the discard during the buy window. The deck
+    // handler is disabled separately while that window is open.
+    if (state.eval_window?.open) return false;
+    if (isShanghaiBlockingGame(state)) return false;
+    return true;
+}
+
+function canActOnTurn(state, playerName, requireDrawn = true) {
+    if (!state || state.status !== "PLAYING") return false;
+    const pData = state.players?.[playerName];
+    if (!pData) return false;
+    if (state.current_turn !== playerName) return false;
+    if (requireDrawn && !pData.has_drawn) return false;
+    if (state.eval_window?.open || state.buy_window?.open) return false;
+    if (isShanghaiBlockingGame(state)) return false;
+    return true;
+}
+
+function clearShanghaiBotTimers() {
+    if (Array.isArray(shanghaiState.botTimers)) {
+        shanghaiState.botTimers.forEach(t => clearTimeout(t));
+        shanghaiState.botTimers = [];
+    }
+}
+
+function clearShanghaiClaimTimer() {
+    if (window._shanghaiClaimResetTimer) {
+        clearTimeout(window._shanghaiClaimResetTimer);
+        window._shanghaiClaimResetTimer = null;
+    }
+}
+
+function requestShanghaiCall() {
+    const state = lastKnownState;
+    if (!state || state.status !== "PLAYING") return false;
+    if (shanghaiState.active || shanghaiState.claimedForCurrentDiscard) return false;
+
+    const hasDiscard = Boolean(
+        state.pile_top ||
+        (Array.isArray(state.discard_pile) && state.discard_pile.length > 0)
+    );
+    if (!hasDiscard) return false;
+
+    clearShanghaiClaimTimer();
+    shanghaiState.claimedForCurrentDiscard = true;
+    lastShanghaiDiscardKey = getShanghaiDiscardKey(state);
+
+    sendAction("SHANGHAI_CALL");
+    renderGame(state, { skipHandResize: true });
+    return true;
+}
+/* END Shanghai Section */
+
 /* Card Back Section */
 const CARD_BACK_STORAGE_KEY = "cardBackTheme";
 let preserveCardBackOnNextConnect = false;
@@ -447,6 +567,14 @@ function injectCardFrontStyles(themes = window.CARD_FRONT_THEMES || []) {
     }
 
     styleEl.textContent = themes.map((t, idx) => {
+        const inkBlack = t.inkBlack || "#18201d";
+        const inkRed = t.inkRed || "#c62828";
+        const inkJoker = t.inkJoker || inkBlack;
+        const wildInkBlack = t.wildInkBlack || t.inkWild || inkBlack;
+        const wildInkRed = t.wildInkRed || inkRed;
+        const wildInkJoker = t.wildInkJoker || t.inkJoker || wildInkBlack;
+        const wildFrame = t.wildFrame || "rgba(212, 160, 23, 0.45)";
+        const divider = t.divider || "linear-gradient(90deg, transparent, rgba(168, 152, 122, 0.34), transparent)";
         const selector = idx === 0
             ? `:root, body[data-card-front="${t.slug}"]`
             : `body[data-card-front="${t.slug}"]`;
@@ -456,13 +584,23 @@ function injectCardFrontStyles(themes = window.CARD_FRONT_THEMES || []) {
             --card-front-bg: ${t.bg};
             --card-front-border: ${t.border};
             --card-front-frame: ${t.frame};
-            --card-front-divider: ${t.divider || "linear-gradient(90deg, transparent, rgba(168, 152, 122, 0.34), transparent)"};
-            --card-front-ink-black: ${t.inkBlack};
-            --card-front-ink-red: ${t.inkRed};
-            --card-front-ink-joker: ${t.inkJoker || t.inkBlack};
+            --card-front-divider: ${divider};
+            --card-front-ink-black: ${inkBlack};
+            --card-front-ink-red: ${inkRed};
+            --card-front-ink-joker: ${inkJoker};
+            --card-front-ink-wild: ${wildInkBlack};
             --card-front-wild-bg: ${t.wildBg};
             --card-front-wild-border: ${t.wildBorder};
-            --card-front-wild-frame: ${t.wildFrame || "rgba(212, 160, 23, 0.45)"};
+            --card-front-wild-frame: ${wildFrame};
+          }
+          body[data-card-front="${t.slug}"] .playing-card.wild {
+            color: ${wildInkBlack};
+          }
+          body[data-card-front="${t.slug}"] .playing-card.wild.red {
+            color: ${wildInkRed};
+          }
+          body[data-card-front="${t.slug}"] .playing-card.wild.joker-card {
+            color: ${wildInkJoker};
           }
         `;
     }).join("\n");
@@ -502,36 +640,37 @@ function applyCardFrontTheme(slug) {
         labelEl.innerText = formatCardFrontLabel(matched);
     }
 
-    const isDark = matched.slug === "midnight-slate";
-    const pip = isDark ? "♥" : "♠";
-    const ink = isDark ? matched.inkRed : matched.inkBlack;
-
     document.querySelectorAll("[data-card-front-preview]").forEach((el) => {
-        el.style.width = "54px";
+        el.style.position = "relative";
+        el.style.width = "122px";
         el.style.height = "78px";
-        el.style.borderRadius = "7px";
-        el.style.backgroundColor = matched.bg;
-        el.style.backgroundImage = "none";
-        el.style.border = `2px solid ${matched.border}`;
-        el.style.color = ink;
-        el.style.display = "flex";
-        el.style.flexDirection = "column";
-        el.style.justifyContent = "space-between";
-        el.style.padding = "4px";
-        el.style.boxSizing = "border-box";
-        el.style.boxShadow = "0 2px 6px rgba(0, 0, 0, 0.28)";
-        el.style.flexShrink = "0";
-        el.style.userSelect = "none";
+        el.style.overflow = "visible";
+        el.style.alignSelf = "center";
+        el.innerHTML = "";
 
-        el.innerHTML = `
-          <div style="width: 100%; height: 100%; border: 1px solid ${matched.frame}; border-radius: 4px; padding: 3px 4px; box-sizing: border-box; display: flex; flex-direction: column; justify-content: space-between; background: transparent; color: ${ink};">
-            <div style="display: flex; flex-direction: column; align-items: flex-start; line-height: 1; font-weight: 800; font-size: 12px; color: ${ink};">
-              <span>A</span>
-              <span style="font-size: 11px; color: ${ink};">${pip}</span>
-            </div>
-            <div style="align-self: center; font-size: 18px; line-height: 1; color: ${ink};">${pip}</div>
-          </div>
-        `;
+        const samples = [
+            { value: "K", suit: "♠", className: "" },
+            { value: "Q", suit: "♥", className: "red" },
+            { value: "Joker", suit: "★", className: "wild joker-card" },
+        ];
+
+        samples.forEach((card, index) => {
+            const cardEl = document.createElement("div");
+            cardEl.className = `playing-card lobby-front-sample ${card.className}`;
+            cardEl.style.position = "absolute";
+            cardEl.style.left = `${index * 34}px`;
+            cardEl.style.top = "0";
+            cardEl.style.width = "54px";
+            cardEl.style.height = "78px";
+            cardEl.style.padding = "4px";
+            cardEl.style.borderRadius = "7px";
+            cardEl.style.boxShadow = "0 2px 6px rgba(0, 0, 0, 0.28)";
+            cardEl.style.zIndex = String(index + 1);
+            cardEl.innerHTML = card.value === "Joker"
+                ? `<div class="card-corner-tl"><span class="card-rank">J</span></div><div class="lobby-joker-mark">★</div><div class="card-corner-br"><span class="card-rank">J</span></div>`
+                : buildPlayingCardInnerHTML(card);
+            el.appendChild(cardEl);
+        });
     });
 
     if (isLaydownActive && lastKnownState) {
@@ -972,7 +1111,7 @@ function runOneByOneDealAnimation(state, dealQueue, perPlayerCount) {
         const handEl = document.getElementById("player-hand") || document.querySelector(".player-hand");
         if (handEl) {
             handEl.innerHTML = "";
-            handEl.classList.add("deal-hidden");
+            handEl.classList.remove("deal-hidden");
         }
     }
 
@@ -984,16 +1123,28 @@ function runOneByOneDealAnimation(state, dealQueue, perPlayerCount) {
 
     function stepNext() {
         if (dealStepIndex >= dealQueue.length) {
-            isDealSequenceRunning = false;
-            activeDealSequenceTimer = null;
-            dealAnimFinishedAtMs = 0;
-            revealedDealSeq = seq;
-            document
-                .querySelectorAll(".deal-preview-card, .deal-preview-fan")
-                .forEach((el) => el.remove());
-            if (typeof renderGameCurrentState === "function") {
-                renderGameCurrentState();
-            }
+            // Let the final card finish landing in its hand slot before revealing hands.
+            const finishDealWhenServerIsReady = () => {
+                if (lastKnownState?.deal_minigame?.dealing) {
+                    if (window._dealAnimationAckSeq !== seq) {
+                        window._dealAnimationAckSeq = seq;
+                        sendAction("DEAL_ANIMATION_DONE", { dealSeq: seq });
+                    }
+                    activeDealSequenceTimer = setTimeout(finishDealWhenServerIsReady, 80);
+                    return;
+                }
+                isDealSequenceRunning = false;
+                activeDealSequenceTimer = null;
+                dealAnimFinishedAtMs = 0;
+                revealedDealSeq = seq;
+                document
+                    .querySelectorAll(".deal-preview-card, .deal-preview-fan")
+                    .forEach((el) => el.remove());
+                if (typeof renderGameCurrentState === "function") {
+                    renderGameCurrentState();
+                }
+            };
+            activeDealSequenceTimer = setTimeout(finishDealWhenServerIsReady, 330);
             return;
         }
 
@@ -1005,7 +1156,21 @@ function runOneByOneDealAnimation(state, dealQueue, perPlayerCount) {
         syncDealCardBacks(item.player, nextCount, activeDealCardsPerPlayer);
 
         if (typeof animateFlyingCard === "function") {
-            animateFlyingCard("to_player", item.player, null, false);
+            const targetSelector = item.player === myName
+                ? `#my-hand .deal-preview-card:nth-child(${nextCount})`
+                : `.opponent-pod[data-player-name="${CSS.escape(item.player)}"] .opponent-card-fan .opponent-mini-back:nth-child(${nextCount})`;
+            const dealTargetCard = document.querySelector(targetSelector);
+            if (dealTargetCard) {
+                dealTargetCard.style.visibility = "hidden";
+                const flightStarted = animateDealCardFlight(dealTargetCard);
+                if (flightStarted) {
+                    setTimeout(() => {
+                        if (dealTargetCard.isConnected) dealTargetCard.style.visibility = "";
+                    }, 390);
+                } else {
+                    dealTargetCard.style.visibility = "";
+                }
+            }
         }
         playCardFlick(60);
 
@@ -1074,17 +1239,31 @@ function getStampConfig(kind) {
     if (kind === "CLEAN_DEAL") {
         return { text: "CLEAN DEAL -20", extraClass: "stamp-clean-deal" };
     }
-    return { text: "OUT", extraClass: "" };
+    if (kind === "OUT") {
+        return { text: "OUT", extraClass: "" };
+    }
+    if (kind === "SHANGHAI") {
+        return { text: "SHANGHAI", extraClass: "stamp-shanghai" };
+    }
+    if (kind === "SHANGHAI_PENALTY") {
+        return { text: "SHANGHAI PENALTY", extraClass: "stamp-shanghai-penalty" };
+    }
+    return null;
 }
 
 function attachPlayerStamp(targetPlayerName, kind) {
     if (!targetPlayerName || !kind) return;
-    const { text, extraClass } = getStampConfig(kind);
+    const config = getStampConfig(kind);
+    if (!config) return;
+
+    const { text, extraClass } = config;
 
     const stamp = document.createElement("div");
-    stamp.className = targetPlayerName === myName
-        ? `out-stamp hand-zone-stamp ${extraClass}`.trim()
-        : `out-stamp ${extraClass}`.trim();
+    stamp.className = [
+        "out-stamp",
+        targetPlayerName === myName ? "hand-zone-stamp" : "",
+        extraClass
+    ].filter(Boolean).join(" ");
     stamp.innerText = text;
 
     if (targetPlayerName === myName) {
@@ -1112,6 +1291,7 @@ let newCardIndices = new Set();
 // --- Drag-to-Split Hand Group Tracking ---
 let handGroups = [];
 let cardInstanceKeys = [];
+let pendingDiscardInstance = null;
 let activeDraggedCardKey = null;
 let activeDraggedFromIndex = null;
 let activeDraggedCardKeys = [];
@@ -1136,18 +1316,22 @@ function syncDealCardBacks(playerName, dealtCount, totalCardsPerPlayer) {
         const handEl = document.getElementById("my-hand");
         if (!handEl) return;
         handEl.style.display = "flex";
-        handEl.innerHTML = "";
-
-        for (let i = 0; i < safeCount; i++) {
+        const targetCount = Math.max(0, Number(totalCardsPerPlayer) || safeCount);
+        while (handEl.querySelectorAll(":scope > .deal-preview-card").length > targetCount) {
+            handEl.lastElementChild?.remove();
+        }
+        while (handEl.querySelectorAll(":scope > .deal-preview-card").length < targetCount) {
             const cardBackEl = document.createElement("div");
             cardBackEl.className = "card deck-back deal-preview-card";
-            if (i > 0) {
-                cardBackEl.style.marginLeft = "-50px";
-            }
             cardBackEl.style.position = "relative";
-            cardBackEl.style.zIndex = String(i + 1);
             handEl.appendChild(cardBackEl);
         }
+        Array.from(handEl.querySelectorAll(":scope > .deal-preview-card")).forEach((cardBackEl, index) => {
+            cardBackEl.style.marginLeft = index > 0 ? "-50px" : "";
+            cardBackEl.style.zIndex = String(index + 1);
+            if (index < safeCount - 1) cardBackEl.style.visibility = "";
+            else cardBackEl.style.visibility = "hidden";
+        });
         return;
     }
 
@@ -1160,15 +1344,19 @@ function syncDealCardBacks(playerName, dealtCount, totalCardsPerPlayer) {
                 fanEl.className = "opponent-card-fan deal-preview-fan";
                 pod.insertBefore(fanEl, pod.firstChild);
             }
-            fanEl.innerHTML = "";
-            const visualCount = Math.min(safeCount, 8);
-            fanEl.title = `${safeCount} ${safeCount === 1 ? "card" : "cards"} dealt`;
-            for (let i = 0; i < visualCount; i++) {
+            const targetCount = Math.min(Math.max(0, Number(totalCardsPerPlayer) || safeCount), 8);
+            while (fanEl.children.length > targetCount) fanEl.lastElementChild?.remove();
+            while (fanEl.children.length < targetCount) {
                 const miniBack = document.createElement("div");
                 miniBack.className = "opponent-mini-back";
-                miniBack.style.zIndex = String(i + 1);
                 fanEl.appendChild(miniBack);
             }
+            const visualCount = Math.min(safeCount, targetCount);
+            fanEl.title = `${safeCount} ${safeCount === 1 ? "card" : "cards"} dealt`;
+            Array.from(fanEl.children).forEach((miniBack, i) => {
+                miniBack.style.zIndex = String(i + 1);
+                miniBack.style.visibility = i < visualCount - 1 ? "" : "hidden";
+            });
 
             const metaEl = pod.querySelector(".player-pill-meta");
             if (metaEl) {
@@ -1194,7 +1382,12 @@ function syncWindowDeadlines(state) {
         evalEndsAtMs = 0;
     }
 
-    if (buyWin.open) {
+    const shanghaiBlockingBuy = Boolean(
+        state?.shanghai?.active ||
+        (shanghaiState.active && shanghaiState.claimedForCurrentDiscard)
+    );
+
+    if (buyWin.open && !shanghaiBlockingBuy) {
         const incomingBuyMs = Date.now() + (Number(buyWin.remaining_seconds) || 0) * 1000;
         if (buyEndsAtMs === 0 || Math.abs(incomingBuyMs - buyEndsAtMs) > 350) {
             buyEndsAtMs = incomingBuyMs;
@@ -2083,9 +2276,45 @@ function findMeldElement(ownerName, meldIdx) {
     return document.querySelector(selector);
 }
 
-function animateFlyingCard(direction, playerName, cardObj = null, usePileAsSource = false, targetMeldEl = null) {
+function animateDealCardFlight(targetEl) {
+    const sourceEl = document.getElementById("draw-deck-card");
+    if (!sourceEl || !targetEl) return false;
+
+    const startRect = sourceEl.getBoundingClientRect();
+    const endRect = targetEl.getBoundingClientRect();
+    if (!startRect.width || !startRect.height || !endRect.width || !endRect.height) return false;
+
+    const flyer = sourceEl.cloneNode(true);
+    flyer.removeAttribute("id");
+    flyer.style.position = "fixed";
+    flyer.style.display = "flex";
+    flyer.style.visibility = "visible";
+    flyer.style.opacity = "1";
+    flyer.style.left = `${startRect.left}px`;
+    flyer.style.top = `${startRect.top}px`;
+    flyer.style.width = `${startRect.width}px`;
+    flyer.style.height = `${startRect.height}px`;
+    flyer.style.margin = "0";
+    flyer.style.zIndex = "9999";
+    flyer.style.pointerEvents = "none";
+    flyer.style.transition = "left 0.36s cubic-bezier(0.22, 1, 0.36, 1), top 0.36s cubic-bezier(0.22, 1, 0.36, 1), width 0.36s cubic-bezier(0.22, 1, 0.36, 1), height 0.36s cubic-bezier(0.22, 1, 0.36, 1)";
+    document.body.appendChild(flyer);
+    void flyer.offsetWidth;
+
+    const destWidth = endRect.width;
+    const destHeight = endRect.height;
+    flyer.style.left = `${endRect.left + (endRect.width - destWidth) / 2}px`;
+    flyer.style.top = `${endRect.top + (endRect.height - destHeight) / 2}px`;
+    flyer.style.width = `${destWidth}px`;
+    flyer.style.height = `${destHeight}px`;
+
+    setTimeout(() => flyer.remove(), 390);
+    return true;
+}
+
+function animateFlyingCard(direction, playerName, cardObj = null, usePileAsSource = false, targetMeldEl = null, targetOverride = null) {
     const pileEl = document.querySelector("#discard-pile .playing-card") || document.getElementById("discard-pile");
-    const deckEl = document.querySelector("#active-game-board .card.deck-back");
+    const deckEl = document.getElementById("draw-deck-card") || document.querySelector("#active-game-board .card.deck-back");
     const playerEl = playerName === myName
         ? document.getElementById("my-hand")
         : findOpponentPodElement(playerName);
@@ -2095,7 +2324,7 @@ function animateFlyingCard(direction, playerName, cardObj = null, usePileAsSourc
 
     if (direction === "to_player") {
         sourceEl = usePileAsSource ? pileEl : deckEl;
-        targetEl = playerEl;
+        targetEl = targetOverride || playerEl;
     } else if (direction === "to_pile") {
         sourceEl = playerEl;
         targetEl = pileEl;
@@ -2107,11 +2336,11 @@ function animateFlyingCard(direction, playerName, cardObj = null, usePileAsSourc
         targetEl = playerEl;
     }
 
-    if (!sourceEl || !targetEl) return;
+    if (!sourceEl || !targetEl) return false;
 
     const startRect = sourceEl.getBoundingClientRect();
     const endRect = targetEl.getBoundingClientRect();
-    if (startRect.width === 0 || startRect.height === 0 || endRect.width === 0 || endRect.height === 0) return;
+    if (startRect.width === 0 || startRect.height === 0 || endRect.width === 0 || endRect.height === 0) return false;
 
     const flyer = document.createElement("div");
     flyer.style.position = "fixed";
@@ -2136,12 +2365,16 @@ function animateFlyingCard(direction, playerName, cardObj = null, usePileAsSourc
 
     document.body.appendChild(flyer);
 
-    const destWidth = direction === "to_pile"
+    const destWidth = targetOverride
+        ? endRect.width
+        : direction === "to_pile"
         ? (endRect.width || 82)
         : direction === "to_meld"
             ? 56
             : (playerName === myName ? 64 : 44);
-    const destHeight = direction === "to_pile"
+    const destHeight = targetOverride
+        ? endRect.height
+        : direction === "to_pile"
         ? (endRect.height || 118)
         : direction === "to_meld"
             ? 80
@@ -2164,6 +2397,7 @@ function animateFlyingCard(direction, playerName, cardObj = null, usePileAsSourc
             flyer.parentNode.removeChild(flyer);
         }
     }, 390);
+    return true;
 }
 
 /* Cards Shifting during Reorder */
@@ -2338,6 +2572,45 @@ function normalizeHandGroups() {
         .map(grp => Array.from(new Set(grp)));
 }
 
+function toggleCardSelection(cardEl, index) {
+    if (!Number.isInteger(index) || index < 0) return;
+
+    const hand = lastKnownState?.players?.[myName]?.hand || [];
+    const instKey = cardInstanceKeys[index] || (hand[index] ? cardKey(hand[index]) : null);
+
+    // If "+ New Group" was armed with no cards selected yet, start a new group with this card
+    if (pendingNewGroup && instKey) {
+        pendingNewGroup = false;
+        for (const grp of handGroups) {
+            const existingIdx = grp.indexOf(instKey);
+            if (existingIdx !== -1) {
+                grp.splice(existingIdx, 1);
+            }
+        }
+        handGroups = handGroups.filter(grp => grp.length > 0);
+        handGroups.push([instKey]);
+        normalizeHandGroups();
+        selectedIndices.clear();
+        if (lastKnownState) {
+            renderGame(lastKnownState, { resizeHand: true, resizeReason: "group-change", forceResize: true });
+        }
+        return;
+    }
+
+    if (selectedIndices.has(index)) {
+        selectedIndices.delete(index);
+        cardEl?.classList.remove("selected");
+    } else {
+        selectedIndices.add(index);
+        cardEl?.classList.add("selected");
+    }
+
+    // Keep "+ New Group (N)" label and laydown/table-play state in sync
+    if (lastKnownState) {
+        renderGame(lastKnownState, { skipHandResize: true });
+    }
+}
+
 function handleNewGroupAction() {
     const hand = (lastKnownState && lastKnownState.players && lastKnownState.players[myName] && lastKnownState.players[myName].hand) || [];
     if (selectedIndices.size > 0) {
@@ -2491,8 +2764,13 @@ function syncHandGroupsWithHand(hand) {
     }
 
     const usedKeys = new Set();
-    const nextKeys = hand.map((card) => {
+    const nextKeys = hand.map((card, index) => {
         const base = cardKey(card);
+        const existingKey = cardInstanceKeys[index];
+        if (existingKey && existingKey.split("#")[0] === base && !usedKeys.has(existingKey)) {
+            usedKeys.add(existingKey);
+            return existingKey;
+        }
         let candidate = base;
         let suffix = 1;
         while (usedKeys.has(candidate)) {
@@ -2532,6 +2810,41 @@ function syncHandGroupsWithHand(hand) {
     }
 
     cardInstanceKeys = nextKeys;
+}
+
+function rememberPendingDiscardInstance(cardIndex) {
+    const hand = lastKnownState?.players?.[myName]?.hand;
+    if (!Array.isArray(hand) || !Number.isInteger(cardIndex) || cardIndex < 0 || cardIndex >= hand.length) {
+        pendingDiscardInstance = null;
+        return;
+    }
+    pendingDiscardInstance = {
+        index: cardIndex,
+        handLength: hand.length,
+        requestedAt: Date.now(),
+    };
+}
+
+function reconcilePendingDiscardInstance(state) {
+    if (!pendingDiscardInstance) return;
+    if (Date.now() - pendingDiscardInstance.requestedAt > 5000) {
+        pendingDiscardInstance = null;
+        return;
+    }
+
+    const event = state?.recent_event;
+    const hand = state?.players?.[myName]?.hand;
+    const isOurConfirmedDiscard =
+        (event?.kind === "DISCARD" || event?.type === "DISCARD") &&
+        (event?.player === myName || event?.actor === myName) &&
+        Array.isArray(hand) &&
+        hand.length === pendingDiscardInstance.handLength - 1 &&
+        cardInstanceKeys.length === pendingDiscardInstance.handLength;
+
+    if (!isOurConfirmedDiscard) return;
+
+    cardInstanceKeys.splice(pendingDiscardInstance.index, 1);
+    pendingDiscardInstance = null;
 }
 
 /* Groups of Cards Shifting during Reorder */
@@ -3562,6 +3875,7 @@ function formatRoundRequirement(roundNum) {
 }
 
 function startInlineLaydown() {
+    if (!canActOnTurn(lastKnownState, myName, true)) return;
     isLaydownActive = true;
     assignedHandIndices = {};
     selectedIndices.clear();
@@ -3843,6 +4157,10 @@ async function submitInlineLaydown() {
         };
     }
 
+    if (!canActOnTurn(lastKnownState, myName, true)) {
+        alert("Wait for your turn after drawing to lay down a contract.");
+        return;
+    }
     sendAction("SUBMIT_LAYDOWN", { contract: contractPayload });
     selectedIndices.clear();
     clearNewCardHighlights();
@@ -3850,6 +4168,7 @@ async function submitInlineLaydown() {
 }
 
 function startInlineTablePlay() {
+    if (!canActOnTurn(lastKnownState, myName, true)) return;
     if (selectedIndices.size === 0) {
         alert("Please select one or more cards from your hand first to play on a meld.");
         return;
@@ -3865,7 +4184,7 @@ function cancelTablePlay() {
 
 async function playSelectedOnMeld(targetPlayer, meldIndex) {
     if (selectedIndices.size === 0) return;
-
+    if (!canActOnTurn(lastKnownState, myName, true)) return;
     if (!lastKnownState || !lastKnownState.players || !lastKnownState.players[myName]) {
         alert("Game state not loaded yet!");
         return;
@@ -3922,6 +4241,7 @@ const RENDER_WS_BASE = isLocalHost
 
 function resetClientGameState() {
     selectedIndices.clear();
+    pendingDiscardInstance = null;
     isSpinningActive = false;
     isLaydownActive = false;
     assignedHandIndices = {};
@@ -3975,6 +4295,7 @@ function resetClientGameState() {
     handResizeState.pendingOptions = null;
     document.querySelectorAll(".out-stamp.stamp-clean-deal, .clean-deal-deck-flyer").forEach((el) => el.remove());
     resetDiscardPilePreview();
+    resetShanghaiForNewDiscard();
 
     if (stampClearTimer) {
         clearTimeout(stampClearTimer);
@@ -4121,12 +4442,21 @@ function connect() {
             if (data.type === "ERROR") {
                 rejectedByServer = true;
                 const msg = data.message || "Not a valid Set/Run, try again!";
+                const isShanghaiPenalty = /shanghai/i.test(msg);
                 const alreadyInGame = Boolean(
                     lastKnownState &&
                     lastKnownState.status === "PLAYING" &&
                     lastKnownState.players &&
                     lastKnownState.players[candidateName]
                 );
+
+                window._pendingPilePickupActor = null;
+                window._pendingPilePickupCard = null;
+                isTablePlayActive = false;
+                if (!shanghaiState.active) {
+                    clearShanghaiClaimTimer();
+                    shanghaiState.claimedForCurrentDiscard = false;
+                }
 
                 handleGameState(data, { source: "ws" });
 
@@ -4139,9 +4469,18 @@ function connect() {
                         inputEl.value = "";
                         inputEl.focus();
                     }
+                    alert(msg);
+                    return;
                 }
 
-                alert(msg);
+                if (!isShanghaiPenalty) {
+                    alert(msg);
+                } else {
+                    const statusEl = document.getElementById("status-msg");
+                    if (statusEl) {
+                        statusEl.dataset.shanghaiNotice = msg;
+                    }
+                }
                 return;
             }
 
@@ -4168,9 +4507,11 @@ function connect() {
         }
         if (!preserveCardBackOnNextConnect) {
             clearSavedCardBackStorage(candidateName);
+            resetCardBackToFirst();
         }
         if (!preserveCardFrontOnNextConnect) {
             clearSavedCardFrontStorage(candidateName);
+            resetCardFrontToFirst();
         }
         if (statusEl) {
             statusEl.textContent = `Disconnected (code ${event.code}). Refresh or rejoin to reconnect.`;
@@ -4194,26 +4535,53 @@ function sendAction(actionType, extraData = {}) {
     ws.send(JSON.stringify(action));
 }
 
-function discardSelected() {
-    if (selectedIndices.size !== 1) {
-        alert("Please select exactly ONE card to discard.");
-        return;
-    }
-    const cardIndex = Array.from(selectedIndices)[0];
-    sendAction("DISCARD", { cardIndex: cardIndex });
-    selectedIndices.clear();
-    clearNewCardHighlights();
-    if (lastKnownState) renderGame(lastKnownState, { resizeHand: true, resizeReason: "discard" });
+function canDiscardNow(isMyTurn) {
+  const isShanghaiDiscardCaller = Boolean(
+    shanghaiState &&
+      shanghaiState.active &&
+      shanghaiState.phase === "discard" &&
+      shanghaiState.callerId === myName
+  );
+  return Boolean(isMyTurn || isShanghaiDiscardCaller);
 }
 
-function toggleCardSelection(cardElement, index) {
-    if (selectedIndices.has(index)) {
-        selectedIndices.delete(index);
-        cardElement.classList.remove("selected");
-    } else {
-        selectedIndices.add(index);
-        cardElement.classList.add("selected");
+function discardSelected() {
+    if (!lastKnownState) return;
+
+    const isShanghaiDiscardCaller = Boolean(
+        shanghaiState.active &&
+        shanghaiState.phase === "discard" &&
+        shanghaiState.callerId === myName
+    );
+
+    if (shanghaiState.active && !isShanghaiDiscardCaller) {
+        return;
     }
+
+    if (selectedIndices.size !== 1) {
+        setStatus("Select exactly 1 card to discard.");
+        return;
+    }
+
+    const cardIndex = Array.from(selectedIndices)[0];
+    const myData = lastKnownState.players?.[myName];
+    const card = myData?.hand?.[cardIndex];
+    if (!card) return;
+
+    if (isShanghaiDiscardCaller) {
+        selectedIndices.clear();
+        rememberPendingDiscardInstance(cardIndex);
+        sendAction("SHANGHAI_DISCARD", { cardIndex, card });
+        return;
+    }
+
+    if (lastKnownState.current_turn !== myName || !myData?.has_drawn) {
+        return;
+    }
+
+    selectedIndices.clear();
+    rememberPendingDiscardInstance(cardIndex);
+    sendAction("DISCARD", { cardIndex });
 }
 
 function renderRoundEndScreen(state) {
@@ -4475,7 +4843,7 @@ function openDetailedScoresModal() {
     let html = `
         <div style="display:flex; flex-direction:column; gap:6px; width:100%; color:#fff; font-size:14px;">
             <div style="display:flex; align-items:center; gap:12px;">
-                <div style="width:38px; flex:0 0 38px; text-align:right; font-weight:800; font-size:15px; color:rgba(248, 250, 252, 0.65);">##</div>
+                <div style="width:38px; flex:0 0 38px; text-align:right; font-weight:800; font-size:15px; color:rgba(248, 250, 252, 0.65);"></div>
                 <table style="flex:1; min-width:0; border-collapse:collapse; table-layout:fixed; background:rgba(255, 255, 255, 0.08); border-bottom:2px solid #f1c40f; border-radius:8px; overflow:hidden;">
                     <colgroup>
                         <col style="width:45%;">
@@ -4597,6 +4965,7 @@ function handleGameState(incoming, options = {}) {
     }
 
     if (incoming.type === "ERROR") {
+        pendingDiscardInstance = null;
         if (typeof playSoftErrorTap === "function") playSoftErrorTap();
         isTablePlayActive = false;
         selectedIndices.clear();
@@ -4616,6 +4985,31 @@ function handleGameState(incoming, options = {}) {
 
     if (rejectIfUnknownPlayer && myName && !nextState.players[myName]) {
         return lastKnownState;
+    }
+
+    reconcilePendingDiscardInstance(nextState);
+
+    // Clear stale local modals/flags if turn or round changed under us
+    if (
+        lastKnownState &&
+        (lastKnownState.current_turn !== nextState.current_turn ||
+         lastKnownState.current_round !== nextState.current_round ||
+         nextState.status !== "PLAYING")
+    ) {
+        isTablePlayActive = false;
+        if (nextState.current_turn !== myName) {
+            isLaydownActive = false;
+            assignedHandIndices = {};
+        }
+    }
+
+    const sh = nextState.shanghai || null;
+
+    if (sh && sh.active) {
+        clearShanghaiClaimTimer();
+        shanghaiState.claimedForCurrentDiscard = true;
+    } else if (!window._shanghaiClaimResetTimer) {
+        shanghaiState.claimedForCurrentDiscard = false;
     }
 
     const stateSeq =
@@ -4675,6 +5069,35 @@ function handleGameState(incoming, options = {}) {
         }
     }
 
+    const nextDiscardToken = `${nextState.recent_event?.seq ?? 0}|${nextState.pile_top?.value ?? ""}|${nextState.pile_top?.suit ?? ""}`;
+    if (shanghaiState._lastDiscardToken !== nextDiscardToken) {
+        shanghaiState._lastDiscardToken = nextDiscardToken;
+        if (!sh || !sh.active) {
+            shanghaiState.claimedForCurrentDiscard = false;
+        }
+    }
+
+    if (!sh || !sh.active) {
+        shanghaiState.active = false;
+        shanghaiState.phase = null;
+        shanghaiState.callerId = null;
+        shanghaiState.discarderId = null;
+        shanghaiState.discardCard = null;
+        shanghaiState.validMeldTargets = [];
+        shanghaiState.reopenCount = 0;
+    } else {
+        shanghaiState.active = true;
+        shanghaiState.phase = sh.phase || null;
+        shanghaiState.callerId = sh.caller_id ?? sh.callerId ?? null;
+        shanghaiState.discarderId = sh.discarder_id ?? sh.discarderId ?? null;
+        shanghaiState.discardCard = sh.discard_card ?? sh.discardCard ?? null;
+        shanghaiState.validMeldTargets = Array.isArray(sh.valid_meld_targets)
+            ? sh.valid_meld_targets
+            : (Array.isArray(sh.validMeldTargets) ? sh.validMeldTargets : []);
+        shanghaiState.reopenCount = sh.reopen_count ?? sh.reopenCount ?? 0;
+        shanghaiState.claimedForCurrentDiscard = true;
+    }
+
     // Exit inline laydown mode once server confirms laydown
     if (isLaydownActive && nextState.players[myName]?.has_laid_down) {
         isLaydownActive = false;
@@ -4719,6 +5142,7 @@ function handleGameState(incoming, options = {}) {
 }
 
 function renderGame(state, options = {}) {
+    const isLocalRender = state === lastKnownState;
     lastKnownState = state;
     if (
         window._pendingReorderHand &&
@@ -4755,6 +5179,12 @@ function renderGame(state, options = {}) {
             stopShuffleRiffle();
         }
     }
+
+    const isShanghaiDiscardCaller = Boolean(
+        shanghaiState.active &&
+        shanghaiState.phase === "discard" &&
+        shanghaiState.callerId === myName
+    );
 
     if (state.eval_window && state.eval_window.open && !isDealSequenceRunning) {
         evalWindowOpenedForDeal = true;
@@ -5290,6 +5720,7 @@ function renderGame(state, options = {}) {
     const dealMinigame = state.deal_minigame || {};
     const isMinigameActive = Boolean(state.status === "MINIGAME" || dealMinigame.active);
     const isDealingPhase = Boolean(state.status === "DEALING" || dealMinigame.dealing);
+    const isLiveDealAnimation = state.status === "PLAYING" && isDealingPhase;
     const isRoundEndingOrOut = state.status === "ROUND_END" || isRoundOutPause;
     const isPreDeal = (isMinigameActive || isDealingPhase) && !isRoundEndingOrOut;
 
@@ -5412,7 +5843,7 @@ function renderGame(state, options = {}) {
         !hasRealCards &&
         !evalWindow.open &&
         !evalWindowOpenedForDeal;
-    const isDealVisualPhase = isDealSequenceRunning || awaitingEvalOpen;
+    const isDealVisualPhase = isDealSequenceRunning || isDealingPhase || awaitingEvalOpen;
     const dealSeqForRender = state.deal_seq ?? dealMinigame.seq ?? 0;
     const isHandStillDealing =
         state.status === "PLAYING" &&
@@ -5422,29 +5853,43 @@ function renderGame(state, options = {}) {
         hasRealCards &&
         (isDealSequenceRunning || revealedDealSeq !== dealSeqForRender);
 
+    const shanghaiBanner = document.getElementById("shanghai-banner");
+    if (shanghaiBanner) {
+        shanghaiBanner.style.display = "none";
+        shanghaiBanner.textContent = "";
+    }
+
     const turnBanner = document.getElementById("turn-banner");
     const deckCardEl = document.querySelector("#active-game-board .card.deck-back");
     const deckPileWrapper = deckCardEl ? (deckCardEl.closest(".deck-pile, .pile-slot, .deck-container") || deckCardEl.parentElement) : null;
     const discardContainer = document.getElementById("discard-pile");
     const handContainer = document.getElementById("my-hand");
 
+    const preserveDealPreview = isLiveDealAnimation || isDealSequenceRunning;
     if (isPreDeal) {
-        liveDealtCountsByPlayer = new Map();
-        document.querySelectorAll(".deal-preview-card, .deal-preview-fan").forEach(el => el.remove());
+        if (!preserveDealPreview) {
+            liveDealtCountsByPlayer = new Map();
+            document.querySelectorAll(".deal-preview-card, .deal-preview-fan").forEach(el => el.remove());
+        }
         if (turnBanner) turnBanner.style.display = "none";
-        if (deckPileWrapper && deckPileWrapper !== activeGameBoard) {
+        if (isLiveDealAnimation) {
+            if (deckPileWrapper && deckPileWrapper !== activeGameBoard) deckPileWrapper.style.display = "";
+            if (deckCardEl) deckCardEl.style.display = "";
+        } else if (deckPileWrapper && deckPileWrapper !== activeGameBoard) {
             deckPileWrapper.style.display = "none";
         } else if (deckCardEl) {
             deckCardEl.style.display = "none";
         }
-        if (discardContainer) discardContainer.style.display = "none";
-        if (handContainer) {
+        if (discardContainer) discardContainer.style.display = isLiveDealAnimation ? "" : "none";
+        if (handContainer && !preserveDealPreview) {
             handContainer.innerHTML = "";
             handContainer.classList.add("deal-hidden");
         }
     } else {
-        liveDealtCountsByPlayer = new Map();
-        document.querySelectorAll(".deal-preview-card, .deal-preview-fan").forEach(el => el.remove());
+        if (!isDealSequenceRunning) {
+            liveDealtCountsByPlayer = new Map();
+            document.querySelectorAll(".deal-preview-card, .deal-preview-fan").forEach(el => el.remove());
+        }
         if (turnBanner) turnBanner.style.display = "";
         if (deckPileWrapper && deckPileWrapper !== activeGameBoard) {
             deckPileWrapper.style.display = "";
@@ -5463,14 +5908,24 @@ function renderGame(state, options = {}) {
 
     const isEvalActive = !isPreDeal && !isDealVisualPhase && !isRoundOutPause && Boolean(evalWindow.open) && evalEndsAtMs > Date.now();
     const isBuyActive = !isPreDeal && !isDealVisualPhase && !isRoundOutPause && Boolean(buyWindow.open) && buyEndsAtMs > Date.now();
+    const buyTimerPill = document.getElementById("buy-window-timer-pill");
+    const turnStatusStack = buyTimerPill?.parentElement;
+    if (turnStatusStack) turnStatusStack.classList.toggle("is-buy-active", isBuyActive);
+    if (buyTimerPill) {
+        buyTimerPill.classList.toggle("is-active", isBuyActive);
+        buyTimerPill.setAttribute("aria-hidden", String(!isBuyActive));
+    }
 
     if (turnBanner && !isPreDeal) {
-        if (isRoundOutPause && roundWinner) {
+        if (shanghaiState.active && shanghaiState.callerId) {
+            turnBanner.className = "turn-banner shanghai-active";
+            turnBanner.innerText = `⚡ ${shanghaiState.callerId} called Shanghai!`;
+        } else if (isRoundOutPause && roundWinner) {
             turnBanner.className = "turn-banner";
             turnBanner.innerText = `🏁 ${roundWinner} WENT OUT!`;
         } else if (isDealVisualPhase) {
             turnBanner.className = "turn-banner waiting-turn";
-            turnBanner.innerText = `Dealing Cards...`;
+            turnBanner.innerText = `${dealerName} is dealing...`;
         } else if (isEvalActive) {
             turnBanner.className = "window-countdown-pill eval-mode";
             turnBanner.innerText = `⏱ Evaluating Hands: ${formatCountdownSeconds(evalEndsAtMs)}s`;
@@ -5489,17 +5944,20 @@ function renderGame(state, options = {}) {
         } else if (buyWindow.open) {
             deckCardEl.style.opacity = "0.45";
             deckCardEl.style.cursor = "not-allowed";
-            deckCardEl.title = `Buy window open (${buyWindow.remaining_seconds}s)`;
+            deckCardEl.title = `Buy window open`;
             deckCardEl.onclick = null;
         } else {
             deckCardEl.style.opacity = "1";
             deckCardEl.style.cursor = "pointer";
             deckCardEl.title = "Draw from deck";
-            deckCardEl.onclick = () => sendAction("DRAW_FROM_DECK");
+            deckCardEl.onclick = () => {
+                if (!canDrawNow(lastKnownState, myName)) return;
+                sendAction("DRAW_FROM_DECK");
+            };
         }
     }
 
-    if (!isPreDeal && state.status === "PLAYING") {
+    if (state.status === "PLAYING" && hasRealCards) {
         document.querySelectorAll(".out-stamp.stamp-clean-deal, .clean-deal-deck-flyer").forEach((el) => el.remove());
         const dealCompletionKey = `round-${window.currentGameRound}-seq-${state.deal_seq ?? dealMinigame.seq ?? 0}-${state.dealer ?? ""}`;
         if (lastAnimatedDealKey !== dealCompletionKey) {
@@ -5508,12 +5966,30 @@ function renderGame(state, options = {}) {
             isDealSequenceRunning = true;
             if (handContainer) {
                 handContainer.innerHTML = "";
-                handContainer.classList.add("deal-hidden");
+                handContainer.classList.remove("deal-hidden");
+                handContainer.style.display = "flex";
+                // Match the sizing applied by fitHandRowToContainer once the
+                // real cards render. The stylesheet starts at 250px, but the
+                // finished one-row hand uses auto height and a 126px minimum;
+                // applying that before the deal prevents a first-round reflow.
+                handContainer.style.height = "auto";
+                handContainer.style.maxHeight = "none";
+                handContainer.style.minHeight = "126px";
+                handContainer.style.flexWrap = "wrap";
+                handContainer.style.justifyContent = "center";
+                handContainer.style.alignItems = "flex-start";
+                handContainer.style.alignContent = "flex-start";
+                handContainer.style.overflow = "visible";
+                // Build the hidden destination slots before measuring the first
+                // flight. This makes the initial Round 1 hand layout match the
+                // already-established layout used by later rounds.
+                syncDealCardBacks(myName, 0, cardsPerPlayer);
             }
             const dealQueue = buildDealQueue(state, cardsPerPlayer);
-            requestAnimationFrame(() => {
+            // Let the newly shown game board finish layout before measuring deal endpoints.
+            requestAnimationFrame(() => requestAnimationFrame(() => {
                 runOneByOneDealAnimation(state, dealQueue, cardsPerPlayer);
-            });
+            }));
         }
     }
 
@@ -5522,6 +5998,23 @@ function renderGame(state, options = {}) {
         meldGroup.className = "meld-group";
         meldGroup.dataset.meldOwner = ownerName;
         meldGroup.dataset.meldIndex = String(meldIdx);
+
+        const meldKey = `${ownerName}:${meldIdx}`;
+        const isShanghaiTarget =
+            shanghaiState.active &&
+            shanghaiState.phase === "choose_meld" &&
+            shanghaiState.callerId === myName &&
+            shanghaiState.validMeldTargets.includes(meldKey);
+
+        if (isShanghaiTarget) {
+            meldGroup.classList.add("shanghai-target-meld");
+            meldGroup.style.outline = "2px dashed #f1c40f";
+            meldGroup.style.outlineOffset = "4px";
+            meldGroup.style.cursor = "pointer";
+            meldGroup.onclick = () => {
+                sendAction("SHANGHAI_SELECT_MELD", { targetPlayer: ownerName, meldIndex: meldIdx });
+            };
+        }
 
         const myPlayerObj = (state.players && state.players[myName]) ? state.players[myName] : {};
         const canPlayOnTableNow = (
@@ -5659,7 +6152,7 @@ function renderGame(state, options = {}) {
         const isBotSeat = Boolean(pData.is_bot);
         const isTheirTurn = !isPreDeal && !isDealVisualPhase && state.current_turn === name;
         const initial = name.charAt(0).toUpperCase();
-        const visibleOppCardCount = isPreDeal
+        const visibleOppCardCount = isPreDeal && !isLiveDealAnimation
             ? 0
             : (isDealVisualPhase ? (liveDealtCountsByPlayer.get(name) ?? 0) : (pData.card_count ?? 0));
 
@@ -5667,9 +6160,13 @@ function renderGame(state, options = {}) {
         pod.className = `opponent-pod ${isTheirTurn && !isRoundOutPause ? 'active-turn' : ''}`;
         pod.dataset.playerName = name;
 
-        if (!isPreDeal) {
-            pod.appendChild(buildOpponentCardFan(visibleOppCardCount));
+        const opponentFan = buildOpponentCardFan(isPreDeal ? cardsPerPlayer : visibleOppCardCount);
+        if (isPreDeal) {
+            opponentFan.querySelectorAll(".opponent-mini-back").forEach((card, index) => {
+                card.style.visibility = index < visibleOppCardCount ? "" : "hidden";
+            });
         }
+        pod.appendChild(opponentFan);
 
         const botBadgeTitle = isTakeoverBot
             ? "Disconnected — bot playing this seat"
@@ -5789,7 +6286,8 @@ function renderGame(state, options = {}) {
                 e.stopPropagation();
                 return;
             }
-            if (canDrawFromPileNow && state.pile_top) {
+            // Discard pile click handler:
+            if (canDrawNow(lastKnownState, myName) && !lastKnownState.discard_blocked && state.pile_top) {
                 window._pendingPilePickupActor = myName;
                 window._pendingPilePickupCard = state.pile_top;
                 sendAction("DRAW_FROM_PILE");
@@ -5818,8 +6316,10 @@ function renderGame(state, options = {}) {
             state.status === "PLAYING" &&
             !isDealVisualPhase &&
             !isRoundOutPause &&
-            isMyTurn &&
-            Boolean(myData.has_drawn)
+            (
+                (isMyTurn && Boolean(myData.has_drawn)) ||
+                isShanghaiDiscardCaller
+            )
         );
 
         if (canDiscardNow) {
@@ -5840,13 +6340,24 @@ function renderGame(state, options = {}) {
                 e.stopPropagation();
                 discardContainer.classList.remove("discard-drop-hover");
 
+                const hand = Array.isArray(myData.hand) ? myData.hand : [];
                 let dropIdx = activeDraggedFromIndex;
+
                 if ((dropIdx === null || dropIdx === undefined) && e.dataTransfer) {
                     const raw = e.dataTransfer.getData("text/plain");
                     if (raw && !raw.startsWith("group:")) {
-                        dropIdx = parseInt(raw, 10);
+                        const parsed = parseInt(raw, 10);
+                        if (Number.isInteger(parsed)) {
+                            dropIdx = parsed;
+                        } else {
+                            dropIdx = hand.findIndex((c, i) => (cardInstanceKeys[i] || cardKey(c)) === raw);
+                        }
                     }
                 }
+
+                const draggedCard = (Number.isInteger(dropIdx) && dropIdx >= 0 && dropIdx < hand.length)
+                    ? hand[dropIdx]
+                    : null;
 
                 activeDraggedFromIndex = null;
                 activeDraggedFromIndices = [];
@@ -5858,11 +6369,20 @@ function renderGame(state, options = {}) {
                     return;
                 }
 
-                if (Number.isInteger(dropIdx) && dropIdx >= 0 && dropIdx < (myData.hand || []).length) {
+                if (!Number.isInteger(dropIdx) || dropIdx < 0 || dropIdx >= hand.length) {
+                    return;
+                }
+
+                selectedIndices.clear();
+                isTablePlayActive = false;
+                clearNewCardHighlights();
+
+                if (isShanghaiDiscardCaller) {
+                    rememberPendingDiscardInstance(dropIdx);
+                    sendAction("SHANGHAI_DISCARD", { cardIndex: dropIdx, card: draggedCard });
+                } else {
+                    rememberPendingDiscardInstance(dropIdx);
                     sendAction("DISCARD", { cardIndex: dropIdx });
-                    selectedIndices.clear();
-                    isTablePlayActive = false;
-                    clearNewCardHighlights();
                 }
             };
         } else {
@@ -5901,6 +6421,11 @@ function renderGame(state, options = {}) {
     if (statusMsgEl) {
         statusMsgEl.innerHTML = `Connected as <strong style="color:#f1c40f;">${myName}</strong> | Buys Left: <strong style="color:#2ecc71;">${myBuysRemaining}</strong>${(!isPreDeal && !isDealVisualPhase && buyWindow.open && amIInterested) ? ` <span class="buy-flag">🚩 Wants to Buy</span>` : ""}`;
 
+        statusMsgEl.querySelector(".buy-flag")?.remove();
+        Array.from(statusMsgEl.childNodes).forEach((node) => {
+            if (node.nodeType === Node.TEXT_NODE && !node.textContent.trim()) node.remove();
+        });
+
         let newGroupBtn = document.getElementById("new-group-btn");
         if (!newGroupBtn) {
             newGroupBtn = document.createElement("button");
@@ -5908,23 +6433,22 @@ function renderGame(state, options = {}) {
             newGroupBtn.type = "button";
             newGroupBtn.onclick = handleNewGroupAction;
         }
-        newGroupBtn.innerText = selectedIndices.size > 0
-            ? `+ New Group (${selectedIndices.size})`
-            : (pendingNewGroup ? "+ Click Card for New Group" : "+ New Group");
-        newGroupBtn.style.cssText = `margin-left:8px; padding:3px 10px; font-size:12px; font-weight:700; background:rgba(241,196,15,0.16); color:#f1c40f; border:1px solid rgba(241,196,15,0.65); border-radius:999px; cursor:pointer; vertical-align:middle; display:${(!isPreDeal && !isDealVisualPhase) ? "inline-block" : "none"};`;
+        newGroupBtn.innerText = "+ New Group";
+        newGroupBtn.style.cssText = `position:relative; top:-2px; margin-left:6px; padding:0 10px; height:22px; display:${(!isPreDeal && !isDealVisualPhase) ? "inline-flex" : "none"}; align-items:center; justify-content:center; line-height:1; font-size:12px; font-weight:700; background:rgba(148,163,184,0.14); color:#d1d5db; border:1px solid rgba(148,163,184,0.42); border-radius:999px; cursor:pointer; vertical-align:middle;`;
+        statusMsgEl.appendChild(document.createTextNode(" "));
         statusMsgEl.appendChild(newGroupBtn);
     }
 
     if (isPreDeal || isDealSequenceRunning) {
         if (turnBanner && isPreDeal) turnBanner.style.display = "none";
-        if (deckPileWrapper && isPreDeal) {
+        if (deckPileWrapper && isPreDeal && !isLiveDealAnimation) {
             if (deckPileWrapper !== activeGameBoard) {
                 deckPileWrapper.style.display = "none";
             } else if (deckCardEl) {
                 deckCardEl.style.display = "none";
             }
         }
-        if (discardContainer && isPreDeal) discardContainer.style.display = "none";
+        if (discardContainer && isPreDeal && !isLiveDealAnimation) discardContainer.style.display = "none";
 
         const inlineContainer = document.getElementById("inline-laydown-container");
         const meldsBoard = document.getElementById("melds-board");
@@ -5960,14 +6484,6 @@ function renderGame(state, options = {}) {
         evalInfoEl.innerText = `Pre-Round Evaluation in progress — Buy window opens next`;
         controlsContainer.appendChild(evalInfoEl);
     } else if (isBuyActive) {
-        const buyInfoEl = document.createElement("div");
-        buyInfoEl.className = "window-countdown-pill buy-mode";
-        const labelPrefix = isMyTurn
-            ? "Buy Window (Grab discard or wait):"
-            : "Buy Window (Flag interest to buy):";
-        buyInfoEl.innerHTML = `<span>${labelPrefix}</span> <span id="buy-countdown-timer">${formatCountdownSeconds(buyEndsAtMs)}s</span>`;
-        controlsContainer.appendChild(buyInfoEl);
-
         const buyBtn = document.createElement("button");
         if (myBuysRemaining <= 0) {
             buyBtn.innerText = "No Buys Remaining";
@@ -5980,6 +6496,68 @@ function renderGame(state, options = {}) {
             buyBtn.onclick = () => sendAction("TOGGLE_BUY_INTEREST");
         }
         controlsContainer.appendChild(buyBtn);
+
+        const discardKey = getShanghaiDiscardKey(state);
+        if (lastShanghaiDiscardKey !== discardKey) {
+            lastShanghaiDiscardKey = discardKey;
+            if (!shanghaiState.active) {
+                shanghaiState.claimedForCurrentDiscard = false;
+            }
+        }
+
+        let shanghaiBtn = document.getElementById("shanghai-call-btn");
+        if (!shanghaiBtn) {
+            shanghaiBtn = document.createElement("button");
+            shanghaiBtn.id = "shanghai-call-btn";
+            shanghaiBtn.type = "button";
+            shanghaiBtn.innerText = "⚡ Shanghai!";
+        }
+
+        const hasDiscard = Boolean(state.pile_top || (Array.isArray(state.discard_pile) && state.discard_pile.length > 0));
+        const hasTableMeld = Object.values(state.players || {}).some(
+            player => Array.isArray(player.table) && player.table.length > 0
+        );
+        const shanghaiCalled = Boolean(state.shanghai?.calledForCurrentDiscard);
+        const shanghaiLocked = Array.isArray(state.shanghai?.lockedPlayers) && state.shanghai.lockedPlayers.includes(myName);
+        const canCallShanghai = Boolean(
+            state.status === "PLAYING" &&
+            !isRoundOutPause &&
+            !isDealVisualPhase &&
+            hasDiscard &&
+            hasTableMeld &&
+            !shanghaiCalled &&
+            !shanghaiLocked &&
+            !shanghaiState.active &&
+            !shanghaiState.claimedForCurrentDiscard
+        );
+
+        shanghaiBtn.style.display = "inline-flex";
+        shanghaiBtn.disabled = !canCallShanghai;
+        shanghaiBtn.style.opacity = canCallShanghai ? "1" : "0.5";
+        shanghaiBtn.style.cursor = canCallShanghai ? "pointer" : "not-allowed";
+        shanghaiBtn.title = shanghaiLocked
+            ? "Shanghai is unavailable for you until the next round after an incorrect call."
+            : "Call Shanghai on the current discard";
+        shanghaiBtn.onclick = canCallShanghai ? () => requestShanghaiCall() : null;
+        controlsContainer.appendChild(shanghaiBtn);
+        controlsContainer.insertBefore(shanghaiBtn, controlsContainer.firstChild);
+    } else if (isShanghaiDiscardCaller) {
+        const shanghaiPromptEl = document.createElement("div");
+        shanghaiPromptEl.style.cssText =
+            "background:rgba(241,196,15,0.18); border:1px solid #f1c40f; padding:7px 14px; border-radius:6px; color:#f1c40f; font-weight:700; font-size:13px;";
+        shanghaiPromptEl.innerText = "⚡ Select 1 card to discard for Shanghai";
+        controlsContainer.appendChild(shanghaiPromptEl);
+
+        const shanghaiDiscardBtn = document.createElement("button");
+        shanghaiDiscardBtn.id = "shanghai-discard-btn";
+        shanghaiDiscardBtn.type = "button";
+        shanghaiDiscardBtn.innerText = "Discard for Shanghai";
+        shanghaiDiscardBtn.style.background = "#e74c3c";
+        shanghaiDiscardBtn.disabled = selectedIndices.size !== 1;
+        shanghaiDiscardBtn.style.opacity = selectedIndices.size === 1 ? "1" : "0.5";
+        shanghaiDiscardBtn.onclick = discardSelected;
+        controlsContainer.appendChild(shanghaiDiscardBtn);
+
     } else if (isMyTurn) {
         if (!myData.has_drawn) {
             if (!evalWindow.open && !buyWindow.open) {
@@ -6020,6 +6598,15 @@ function renderGame(state, options = {}) {
             controlsContainer.appendChild(actionBtn);
             controlsContainer.appendChild(discardBtn);
         }
+    } else if (shanghaiState.active && shanghaiState.callerId === myName) {
+        const waitEl = document.createElement("div");
+        waitEl.style.cssText =
+            "background:rgba(241,196,15,0.16); border:1px solid #f1c40f; padding:7px 14px; border-radius:6px; color:#f1c40f; font-weight:700; font-size:13px;";
+        waitEl.innerText = shanghaiState.phase === "choose_meld"
+            ? "⚡ Select a highlighted meld for Shanghai"
+            : "⚡ Preparing Shanghai discard...";
+        controlsContainer.appendChild(waitEl);
+    
     } else if (!evalWindow.open && !buyWindow.open) {
         const activePlayerName = state.current_turn;
         const activePlayerData = state.players[activePlayerName] || {};
@@ -6423,7 +7010,8 @@ function renderGame(state, options = {}) {
                     "z-index: 40",
                     "transform: translateX(-50%)"
                 ].join(";");
-                splitGuideEl.innerHTML = `<span style="position:absolute; top:8px; left:50%; transform:translateX(-50%) rotate(90deg); display:inline-flex; align-items:center; justify-content:center; width:20px; height:20px; background:rgba(15, 23, 42, 0.88); color:#f1c40f; border:1px solid rgba(241, 196, 15, 0.65); border-radius:999px; font-size:11px; line-height:1; z-index:41;">✂</span>`;
+                const splitScissorGradientId = `split-scissor-gold-${gIdx}`;
+                splitGuideEl.innerHTML = `<span class="group-split-scissors" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="${splitScissorGradientId}" x1="3" y1="4" x2="21" y2="20" gradientUnits="userSpaceOnUse"><stop stop-color="#fff2a6"/><stop offset="0.48" stop-color="#f1c40f"/><stop offset="1" stop-color="#d28b08"/></linearGradient></defs><circle cx="5.1" cy="6.4" r="3.25" fill="#101b16" stroke="url(#${splitScissorGradientId})" stroke-width="1.8"/><circle cx="5.1" cy="17.6" r="3.25" fill="#101b16" stroke="url(#${splitScissorGradientId})" stroke-width="1.8"/><path d="M7.7 8.4 11.4 11.5 21 4.2M7.7 15.6 11.4 12.5 21 19.8" stroke="url(#${splitScissorGradientId})" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"/><circle cx="11.5" cy="12" r="1.55" fill="#fff2a6" stroke="#8f6500" stroke-width="0.7"/></svg></span>`;
 
                 if (cardsRowEl.style.position !== "relative" && cardsRowEl.style.position !== "absolute") {
                     cardsRowEl.style.position = "relative";
@@ -6762,6 +7350,7 @@ function renderGame(state, options = {}) {
     }, 0);
 
     if (
+        !isLocalRender &&
         !isPreDeal &&
         !isDealVisualPhase &&
         prevDeckCountForAnim !== null &&
@@ -6798,8 +7387,16 @@ function renderGame(state, options = {}) {
             null;
         const pickupCard = ev?.card || prevPileTopForAnim || window._pendingPilePickupCard || null;
 
-        if (isPilePickupEvent && pickupActor && pickupCard && !handledPileChange) {
+        const pickupActorCountIncreased = Boolean(
+            pickupActor &&
+            (state.players?.[pickupActor]?.card_count ?? 0) >
+                (prevCardCountsForAnim.get(pickupActor) ?? 0)
+        );
+        if (isPilePickupEvent && pickupActor && pickupCard && pickupActorCountIncreased && !handledPileChange) {
             handledPileChange = true;
+            // The picked-up top card is no longer in the discard history. Pop
+            // exactly one occurrence even when another identical card remains.
+            popDiscardStackCard();
             window._pendingPilePickupActor = null;
             window._pendingPilePickupCard = null;
             animateFlyingCard("to_player", pickupActor, pickupCard, true);
@@ -6849,9 +7446,10 @@ function renderGame(state, options = {}) {
             }
         });
     }
-    prevTotalTableCardsForAnim = currTotalTableCards;
+    if (!isLocalRender) prevTotalTableCardsForAnim = currTotalTableCards;
 
     if (
+        !isLocalRender &&
         !isPreDeal &&
         !isDealVisualPhase &&
         prevMeldCountsForAnim.size > 0 &&
@@ -6916,20 +7514,15 @@ function renderGame(state, options = {}) {
         if (window.__lastRenderedEventKey !== evtKey) {
             window.__lastRenderedEventKey = evtKey;
 
-            if (recentEvt.kind === "BOUGHT" && typeof playBuyChime === "function") {
+           if (recentEvt.kind === "BOUGHT" && typeof playBuyChime === "function") {
                 playBuyChime();
             }
-            /*if (recentEvt.kind === "CLEAN_DEAL" && typeof showCenterCleanDealStamp === "function") {
-                showCenterCleanDealStamp(recentEvt);
-            }*/
             if (typeof attachPlayerStamp === "function") {
                 attachPlayerStamp(recentEvt.player, recentEvt.kind);
             }
-            if (typeof playStampSlam === "function") {
-                playStampSlam(recentEvt.kind === "DOWN_AND_OUT" || recentEvt.kind === "OUT");
-            }
-            if ((recentEvt.kind === "DOWN_AND_OUT" || recentEvt.kind === "OUT") && typeof playLayDownCheer === "function") {
-                playLayDownCheer();
+            if (recentEvt.kind === "DOWN_AND_OUT" || recentEvt.kind === "OUT") {
+                if (typeof playStampSlam === "function") playStampSlam(true);
+                if (typeof playLayDownCheer === "function") playLayDownCheer();
             }
 
             if (stampClearTimer) {
@@ -6948,12 +7541,14 @@ function renderGame(state, options = {}) {
     }
     prevTurnForChime = state.current_turn;
 
-    prevDeckCountForAnim = currentDeckCount;
-    prevPileTopForAnim = currentPileTop;
-    prevCardCountsForAnim = currentCardCounts;
-    prevMeldCountsForAnim = currentMeldCounts;
-    prevMeldWildCountsForAnim = currentMeldWildCounts;
-    prevMeldCardCountsForAnim = currentMeldCardCounts;
-    prevMeldCardsForAnim = currentMeldCardsForAnim;
+    if (!isLocalRender) {
+        prevDeckCountForAnim = currentDeckCount;
+        prevPileTopForAnim = currentPileTop;
+        prevCardCountsForAnim = currentCardCounts;
+        prevMeldCountsForAnim = currentMeldCounts;
+        prevMeldWildCountsForAnim = currentMeldWildCounts;
+        prevMeldCardCountsForAnim = currentMeldCardCounts;
+        prevMeldCardsForAnim = currentMeldCardsForAnim;
+    }
     prevTurnPlayerForAnim = state.current_turn;
 }
