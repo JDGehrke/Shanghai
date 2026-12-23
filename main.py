@@ -38,7 +38,7 @@ ROUND_CONTRACTS = {
     6: [{"type": "Set", "size": 3}, {"type": "Set", "size": 3}, {"type": "Run", "size": 5}],
     7: [{"type": "Run", "size": 4}, {"type": "Run", "size": 4}, {"type": "Run", "size": 4}],
     8: [{"type": "Set", "size": 3}, {"type": "Run", "size": 10}],
-    9: [{"type": "Set", "size": 3}, {"type": "Set", "size": 3}, {"type": "Set", "size": 3}, {"type": "Run", "size": 5}]
+    9: [{"type": "Set", "size": 3}, {"type": "Set", "size": 3}, {"type": "Set", "size": 3}, {"type": "Run", "size": 5}],
     10: [{"type": "Run", "size": 5}, {"type": "Run", "size": 5}, {"type": "Run", "size": 5}],
 }
 TOTAL_ROUNDS = len(ROUND_CONTRACTS)
