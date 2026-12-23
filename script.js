@@ -2644,24 +2644,7 @@ function fitHandRowToContainer(handContainer, options = {}) {
     const allCards = Array.from(handContainer.querySelectorAll(".playing-card"));
     if (allCards.length === 0) return;
 
-    const singletonCount = clusters.filter(
-        (cl) => cl.querySelectorAll(".playing-card").length === 1
-    ).length;
-    const groupSignature = `${clusters.length}:${singletonCount}`;
-    const signatureChanged = handContainer.dataset.lastGroupSignature !== groupSignature;
-
-    const manyGroups = clusters.length >= 7;
-    const tightGroups = clusters.length >= 10;
-    const overlapPx = tightGroups ? 34 : (manyGroups ? 28 : 20);
-    const tierKey = `${tightGroups ? "t" : (manyGroups ? "m" : "n")}:${overlapPx}`;
-
-    const needsSpacingPass =
-        allowSpacingUpdate &&
-        (force || signatureChanged || !handContainer.dataset.layoutInitialized || handContainer.dataset.appliedOverlapTier !== tierKey);
-
-    if (needsSpacingPass) {
-        handContainer.dataset.lastGroupSignature = groupSignature;
-        handContainer.dataset.appliedOverlapTier = tierKey;
+    if (!handContainer.dataset.layoutInitialized || (force && allowSpacingUpdate)) {
         handContainer.dataset.layoutInitialized = "true";
 
         handContainer.style.display = "flex";
@@ -2669,28 +2652,7 @@ function fitHandRowToContainer(handContainer, options = {}) {
         handContainer.style.justifyContent = "center";
         handContainer.style.alignItems = "flex-start";
         handContainer.style.alignContent = "flex-start";
-        handContainer.style.gap = tightGroups ? "4px 5px" : "6px 8px";
-        handContainer.style.overflowX = "hidden";
-        handContainer.style.overflowY = "visible";
-
-        clusters.forEach((cluster) => {
-            const rowCards = Array.from(cluster.querySelectorAll(".playing-card"));
-            const isSingleton = rowCards.length === 1;
-
-            cluster.style.flex = "0 0 auto";
-            cluster.style.padding = (manyGroups && isSingleton) ? "2px" : "4px";
-
-            rowCards.forEach((card, idx) => {
-                if (card.classList.contains("dragging-hidden-slot")) return;
-                card.style.width = "";
-                card.style.height = "";
-                card.style.fontSize = "";
-                const targetMargin = idx > 0 ? `-${overlapPx}px` : "0px";
-                if (card.style.marginLeft !== targetMargin) {
-                    card.style.marginLeft = targetMargin;
-                }
-            });
-        });
+        handContainer.style.gap = "6px 6px";
     }
 
     const controlsEl = document.getElementById("player-controls-container");
@@ -5068,15 +5030,16 @@ function openDetailedScoresModal() {
             .filter(v => typeof v === "number" && Number.isFinite(v));
         roundMins.push(roundScores.length ? Math.min(...roundScores) : null);
     }
-    const roundColumnWidth = numRounds > 0 ? ((57 / numRounds).toFixed(3)) : "0";
+    const roundColumnWidth = 40;
+    const scoreTableWidth = 36 + 152 + numRounds * roundColumnWidth + 64;
 
     let html = `
-        <table class="detailed-scores-table">
+        <table class="detailed-scores-table" style="--score-table-width:${scoreTableWidth}px;">
             <colgroup>
-                <col style="width:4%;">
-                <col style="width:23%;">
-                ${Array.from({ length: numRounds }, () => `<col style="width:${roundColumnWidth}%;">`).join("")}
-                <col style="width:16%;">
+                <col style="width:36px;">
+                <col style="width:152px;">
+                ${Array.from({ length: numRounds }, () => `<col style="width:${roundColumnWidth}px;">`).join("")}
+                <col style="width:64px;">
             </colgroup>
             <thead>
                 <tr>
@@ -7478,7 +7441,10 @@ function renderGame(state, options = {}) {
 
                     if (requestedResize || (!isWindowTransitionOnly && groupsChanged) || !handContainer.dataset.layoutInitialized) {
                         requestHandResize(options.resizeReason || (groupsChanged ? "group-change" : "init"), {
-                            force: Boolean(options.forceResize || groupsChanged || !handContainer.dataset.layoutInitialized),
+                            force: Boolean(
+                                (options.forceResize && options.resizeReason !== "group-change") ||
+                                !handContainer.dataset.layoutInitialized
+                            ),
                             allowSpacingUpdate: true,
                         });
                     }

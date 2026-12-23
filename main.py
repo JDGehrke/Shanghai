@@ -21,11 +21,11 @@ LOCAL_SANDBOX_ENABLED = False
 CARDS_DEALT = 11
 
 DEAL_MINIGAME_SECONDS = 10
-EVAL_WINDOW_SECONDS = 5
+EVAL_WINDOW_SECONDS = 15
 BUY_WINDOW_SECONDS = 5
 
 SPIN_DURATION_SECONDS = 2.5
-GAME_START_COUNTDOWN_SECONDS = 3
+GAME_START_COUNTDOWN_SECONDS = 5
 NEXT_ROUND_COUNTDOWN_SECONDS = 3
 ROUND_END_PAUSE_SECONDS = 3
 
@@ -37,9 +37,9 @@ ROUND_CONTRACTS = {
     5: [{"type": "Set", "size": 3}, {"type": "Run", "size": 7}],
     6: [{"type": "Set", "size": 3}, {"type": "Set", "size": 3}, {"type": "Run", "size": 5}],
     7: [{"type": "Run", "size": 4}, {"type": "Run", "size": 4}, {"type": "Run", "size": 4}],
-    #8: [{"type": "Set", "size": 3}, {"type": "Run", "size": 10}],
-    #9: [{"type": "Set", "size": 3}, {"type": "Set", "size": 3}, {"type": "Set", "size": 3}, {"type": "Run", "size": 5}]
-    #10: [{"type": "Run", "size": 5}, {"type": "Run", "size": 5}, {"type": "Run", "size": 5}],
+    8: [{"type": "Set", "size": 3}, {"type": "Run", "size": 10}],
+    9: [{"type": "Set", "size": 3}, {"type": "Set", "size": 3}, {"type": "Set", "size": 3}, {"type": "Run", "size": 5}]
+    10: [{"type": "Run", "size": 5}, {"type": "Run", "size": 5}, {"type": "Run", "size": 5}],
 }
 TOTAL_ROUNDS = len(ROUND_CONTRACTS)
 
