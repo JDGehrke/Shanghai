@@ -116,6 +116,7 @@ class Player:
         self.has_laid_down = False
         self.laid_down_this_turn = False
         self.clean_deal_applied_this_round = False
+        self.bot_acquired_cards: set = set()
         self.valueDict = {
             "Joker": 1, "2": 2, "3": 3, "4": 4, "5": 5, "6": 6, "7": 7,
             "8": 8, "9": 9, "T": 10, "J": 11, "Q": 12, "K": 13, "A": 14,
@@ -469,6 +470,7 @@ class GameRoom:
             player.hand = [self.deck.cards.pop() for _ in range(CARDS_DEALT) if self.deck.cards]
             player.sortHand(contract=round_melds)
             player.has_drawn = False
+            player.bot_acquired_cards.clear()
             player.has_laid_down = False
             player.laid_down_this_turn = False
             player.buys_remaining = 3
@@ -640,6 +642,7 @@ class GameRoom:
         self.discard_blocked_for_turn = False
         self._bot_draw_ready_at = None
         player.has_drawn = False
+        player.bot_acquired_cards.clear()
 
         if len(player.hand) == 0:
             if player.laid_down_this_turn:
@@ -826,38 +829,94 @@ class GameRoom:
                 return pname
         return None
 
-    def _would_keep_card_over_deadwood(self, player: Player, card: Card, player_name: Optional[str] = None) -> bool:
-        if card.is_wild():
-            return True
-
-        c_val = MeldValidator.VALUE_MAP.get(card.value)
-        candidate_score = 0
-        for other in player.hand:
-            if other.is_wild():
-                continue
-            if other.value == card.value:
-                candidate_score += 20
-            if c_val is not None and other.suit == card.suit:
-                o_val = MeldValidator.VALUE_MAP.get(other.value)
-                if o_val is not None:
-                    diff = abs(c_val - o_val)
-                    if diff == 1:
-                        candidate_score += 18
-                    elif diff == 2:
-                        candidate_score += 8
-
-        candidate_key = (candidate_score, -get_card_points(card))
-
-        non_wild_indices = [i for i, c in enumerate(player.hand) if not c.is_wild()]
-        if not non_wild_indices:
-            return True
-
-        worst_existing_key = min(
-            self._card_keep_value_for_bot(player, player.hand[i], i, player_name=player_name, include_useful_bonus=False)
-            for i in non_wild_indices
+    def _bot_contract_missing(self, hand: List[Card]) -> int:
+        """Estimate missing cards across the whole contract without reusing cards."""
+        requirements = sorted(
+            self.round_contracts.get(self.current_round, []),
+            key=lambda req: (req.get("type") != "Run", -int(req.get("size", 3))),
         )
+        if not requirements:
+            return 0
 
-        return candidate_key > worst_existing_key
+        rank_masks = {}
+        suit_rank_masks = {}
+        wild_count = 0
+        for idx, card in enumerate(hand):
+            if card.is_wild():
+                wild_count += 1
+                continue
+            rank_masks[card.value] = rank_masks.get(card.value, 0) | (1 << idx)
+            key = (card.suit, MeldValidator.VALUE_MAP.get(card.value))
+            suit_rank_masks[key] = suit_rank_masks.get(key, 0) | (1 << idx)
+
+        # Each pattern contains the interchangeable natural-card masks for its slots.
+        patterns = []
+        for req in requirements:
+            size = int(req.get("size", 3))
+            if req.get("type") == "Set":
+                choices = [(mask,) for mask in rank_masks.values()]
+            else:
+                choices = [
+                    tuple(suit_rank_masks.get((suit, rank), 0) for rank in range(start, start + size))
+                    for suit in SUITS
+                    for start in range(MeldValidator.MIN_RUN_VAL, MeldValidator.MAX_RUN_VAL - size + 2)
+                ]
+            patterns.append((size, choices))
+
+        # States retain used natural cards and wilds so different melds cannot share them.
+        states = [(0, 0, 0)]  # missing, wilds used, natural mask
+        for size, choices in patterns:
+            next_states = {}
+            for missing, wilds_used, used in states:
+                key = (used, wilds_used)
+                next_states[key] = min(next_states.get(key, 10**9), missing + size)
+                for masks in choices:
+                    available = [mask & ~used for mask in masks]
+                    for wilds in range(min(size // 2, wild_count - wilds_used) + 1):
+                        limit = size - wilds
+                        selected = 0
+                        for mask in available:
+                            # A set has one mask with multiple cards; a run uses one per rank.
+                            while mask and selected.bit_count() < limit:
+                                bit = mask & -mask
+                                selected |= bit
+                                mask ^= bit
+                                if len(masks) > 1:
+                                    break
+                        natural_count = selected.bit_count()
+                        if not natural_count:
+                            continue
+                        key = (used | selected, wilds_used + wilds)
+                        cost = missing + size - natural_count - wilds
+                        next_states[key] = min(next_states.get(key, 10**9), cost)
+            # Bound work for large hands while retaining several competing allocations.
+            states = sorted(
+                ((cost, wilds, mask) for (mask, wilds), cost in next_states.items()),
+                key=lambda state: (state[0], state[1], state[2]),
+            )[:48]
+        return min(state[0] for state in states)
+
+    def _bot_card_partner_count(self, hand: List[Card], card: Card) -> int:
+        """Count natural partners in a possible contract meld."""
+        if card.is_wild():
+            return 0
+        best = 0
+        for req in self.round_contracts.get(self.current_round, []):
+            size = int(req.get("size", 3))
+            if req.get("type") == "Set":
+                best = max(best, sum(not c.is_wild() and c.value == card.value for c in hand))
+            elif req.get("type") == "Run":
+                value = MeldValidator.VALUE_MAP.get(card.value)
+                if value is None:
+                    continue
+                ranks = {
+                    MeldValidator.VALUE_MAP.get(c.value)
+                    for c in hand if not c.is_wild() and c.suit == card.suit
+                }
+                for start in range(MeldValidator.MIN_RUN_VAL, MeldValidator.MAX_RUN_VAL - size + 2):
+                    if start <= value < start + size:
+                        best = max(best, sum(start <= rank < start + size for rank in ranks if rank is not None))
+        return best
 
     def _is_card_useful_for_bot(
         self,
@@ -868,75 +927,31 @@ class GameRoom:
     ) -> bool:
         if not card:
             return False
-
         resolved_name = player_name or self._bot_name_for_player(player)
-
         if resolved_name and self.last_discard_by_player.get(resolved_name) == (card.value, card.suit):
             return False
-
         if player.has_laid_down:
-            #for owner_name in self.player_order:
-            #    owner = self.players.get(owner_name)
-            #    if not owner:
-            #        continue
-            #    for meld in owner.table:
-            #        meld_type = meld.get("type")
-            #        combined = list(meld.get("cards", [])) + [card]
-            #        is_valid = (
-            #            MeldValidator.validate_set(combined, allow_wild_majority=True)
-            #            if meld_type == "Set"
-            #            else MeldValidator.validate_run(combined, allow_wild_majority=True)
-            #        )
-            #        if is_valid:
-            #            return True
-            return False
+            return any(
+                self._can_lay_off_on_meld(meld, card)
+                for owner in self.players.values() for meld in owner.table
+            )
 
-        if card.is_wild():
+        before = self._bot_contract_missing(player.hand)
+        after = self._bot_contract_missing(player.hand + [card])
+        if after >= before:
+            return False
+        if after == 0:
             return True
 
-        required_melds = self.round_contracts.get(self.current_round, [])
-        contract_match = False
-
-        for req in required_melds:
-            req_type = req.get("type")
-            req_size = int(req.get("size", 3))
-
-            if req_type == "Set":
-                matching = [c for c in player.hand if not c.is_wild() and c.value == card.value]
-                wilds = sum(1 for c in player.hand if c.is_wild())
-                if len(matching) >= 1 and (len(matching) + 1 + wilds) >= req_size:
-                    contract_match = True
-                    break
-
-            elif req_type == "Run":
-                card_val = MeldValidator.VALUE_MAP.get(card.value)
-                if card_val is None:
-                    continue
-
-                same_suit_vals = [
-                    MeldValidator.VALUE_MAP[c.value]
-                    for c in player.hand
-                    if not c.is_wild() and c.suit == card.suit and c.value in MeldValidator.VALUE_MAP
-                ]
-                wilds = sum(1 for c in player.hand if c.is_wild())
-
-                if not any(abs(v - card_val) <= 2 for v in same_suit_vals):
-                    continue
-
-                combined_vals = sorted(set(same_suit_vals + [card_val]))
-                span = combined_vals[-1] - combined_vals[0] + 1
-                internal_gaps = max(0, span - len(combined_vals))
-
-                if internal_gaps <= wilds and (len(combined_vals) + wilds) >= req_size:
-                    contract_match = True
-                    break
-
-        if not contract_match:
+        partners = self._bot_card_partner_count(player.hand, card)
+        if not card.is_wild() and partners == 0:
             return False
-
         if require_deadwood_beat:
-            return self._would_keep_card_over_deadwood(player, card, player_name=resolved_name)
-
+            # Save the final buy for a card that completes the entire contract.
+            if player.buys_remaining <= 1:
+                return False
+            if player.buys_remaining == 2:
+                return after <= 2 or (not card.is_wild() and partners >= 2)
         return True
 
     def _try_bot_flag_buy(self) -> bool:
@@ -980,6 +995,7 @@ class GameRoom:
 
         picked_card = self.pile.pop()
         player.hand.append(picked_card)
+        player.bot_acquired_cards.add(picked_card)
         player.has_drawn = True
         self.record_table_event(actor_name, "DRAW_FROM_PILE", card=picked_card.to_dict())
         return True
@@ -995,7 +1011,8 @@ class GameRoom:
         if card.is_wild():
             return (1000, -get_card_points(card))
 
-        keep_score = 50 if (include_useful_bonus and self._is_card_useful_for_bot(player, card, player_name=player_name)) else 0
+        others = [other for idx, other in enumerate(player.hand) if idx != card_idx]
+        keep_score = 12 * self._bot_card_partner_count(others, card) if not player.has_laid_down else 0
 
         c_val = MeldValidator.VALUE_MAP.get(card.value)
         for other_idx, other in enumerate(player.hand):
@@ -1027,8 +1044,9 @@ class GameRoom:
                 for meld in owner.table
             )
         }
-        discardable_indices = [idx for idx in range(len(hand)) if idx not in playable_indices]
-        candidate_indices = discardable_indices or list(range(len(hand)))
+        unprotected = [idx for idx, card in enumerate(hand) if card not in temp_player.bot_acquired_cards]
+        discardable_indices = [idx for idx in unprotected if idx not in playable_indices]
+        candidate_indices = discardable_indices or unprotected or list(range(len(hand)))
         player_name = self._bot_name_for_player(temp_player)
 
         best_idx = candidate_indices[0]
@@ -1045,40 +1063,54 @@ class GameRoom:
         return best_idx
 
     def _try_bot_laydown(self, player: Player) -> bool:
-        required_melds = self.round_contracts.get(self.current_round, [])
-        if not required_melds:
+        required = self.round_contracts.get(self.current_round, [])
+        if not required or len(player.hand) < sum(int(req.get("size", 3)) for req in required):
             return False
 
-        used_indices = set()
-        built_melds = []
+        # Try the most restrictive melds first and backtrack when cards overlap.
+        order = sorted(
+            range(len(required)),
+            key=lambda i: (int(required[i].get("size", 3)), required[i].get("type") == "Run"),
+            reverse=True,
+        )
+        failed = set()
 
-        for req in required_melds:
-            req_type = req.get("type")
-            req_size = int(req.get("size", 3))
-            available = [(i, c) for i, c in enumerate(player.hand) if i not in used_indices]
-            if len(available) < req_size:
-                return False
+        def find_melds(step, used):
+            if step == len(order):
+                return []
+            key = (step, used)
+            if key in failed:
+                return None
+            req = required[order[step]]
+            size = int(req.get("size", 3))
+            validator = MeldValidator.validate_set if req.get("type") == "Set" else MeldValidator.validate_run
+            available = [i for i in range(len(player.hand)) if not used & (1 << i)]
+            for indices in combinations(available, size):
+                cards = [player.hand[i] for i in indices]
+                if not validator(cards):
+                    continue
+                mask = sum(1 << i for i in indices)
+                rest = find_melds(step + 1, used | mask)
+                if rest is not None:
+                    return [(order[step], indices)] + rest
+            failed.add(key)
+            return None
 
-            found_combo = None
-            for combo in combinations(available, req_size):
-                cards = [c for _, c in combo]
-                if (req_type == "Set" and MeldValidator.validate_set(cards)) or (
-                    req_type == "Run" and MeldValidator.validate_run(cards)
-                ):
-                    found_combo = combo
-                    break
-
-            if not found_combo:
-                return False
-
-            for i, _ in found_combo:
-                used_indices.add(i)
-            cards = [c for _, c in found_combo]
-            sorted_cards = MeldValidator.sort_meld(cards, req_type, wild_placement="high")
-            built_melds.append({"type": req_type, "cards": sorted_cards})
-
-        player.hand = [c for i, c in enumerate(player.hand) if i not in used_indices]
-        player.table = built_melds
+        result = find_melds(0, 0)
+        if result is None:
+            return False
+        used = set()
+        melds = [None] * len(required)
+        for req_idx, indices in result:
+            used.update(indices)
+            meld_type = required[req_idx]["type"]
+            cards = [player.hand[i] for i in indices]
+            melds[req_idx] = {
+                "type": meld_type,
+                "cards": MeldValidator.sort_meld(cards, meld_type, wild_placement="high"),
+            }
+        player.hand = [card for i, card in enumerate(player.hand) if i not in used]
+        player.table = melds
         return True
 
     def _try_bot_play_on_table(self, player: Player) -> bool:
@@ -1187,6 +1219,8 @@ class GameRoom:
             buyer = self.players[winning_buyer_name]
             bought_card = self.pile.pop()
             buyer.hand.append(bought_card)
+            if self._has_active_bot_control(winning_buyer_name):
+                buyer.bot_acquired_cards.add(bought_card)
             buyer.buys_remaining -= 1
             self.discard_blocked_for_turn = True
             self.record_table_event(winning_buyer_name, "BOUGHT", duration=1.5)
@@ -2109,7 +2143,7 @@ async def websocket_endpoint(websocket: WebSocket, room_id: str, username: str):
                         await room.broadcast_state()
 
             elif action_type == "LOCK_DEAL_METER":
-                if room.status in ("MINIGAME", "DEALING") and username in room.players:
+                if room.status == "MINIGAME" and room.player_order and username == room.player_order[-1]:
                     stopped_val = action.get("stoppedValue")
                     total_dealt_target = CARDS_DEALT * max(1, len(room.players))
                     stopped_int = int(round(stopped_val)) if isinstance(stopped_val, (int, float)) else -1
@@ -2141,13 +2175,13 @@ async def websocket_endpoint(websocket: WebSocket, room_id: str, username: str):
                                 player.clean_deal_applied_this_round = True
                                 player.score += CLEAN_DEAL_BONUS
 
-                        await room.broadcast_state()
                         room._set_deal_lock_transition(1.5)
-                    else:
-                        if room._deal_lock_transition_task and not room._deal_lock_transition_task.done():
-                            room._deal_lock_transition_task.cancel()
-                        room._deal_lock_transition_task = None
-                        room.deal_meter_locked_event.set()
+                        await websocket.send_json({
+                            "type": "DEAL_METER_RESULT",
+                            "stoppedValue": stopped_int,
+                            "targetValue": total_dealt_target,
+                            "isClean": hit_target,
+                        })
                         await room.broadcast_state()
 
             elif action_type == "SUBMIT_LAYDOWN":

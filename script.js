@@ -1186,13 +1186,6 @@ function lockDealMeterNow() {
     if (stopBtn) stopBtn.disabled = true;
 
     const stoppedVal = Math.max(0, Math.round(dealMeterCurrentValue));
-    const mg = (lastKnownState && lastKnownState.deal_minigame) ? lastKnownState.deal_minigame : {};
-    const playerCount = Math.max(1, Object.keys((lastKnownState && lastKnownState.players) || {}).length);
-    const cardsPerPlayer = Number(mg.cards_per_player) || 7;
-    const totalTargetCards = Number(mg.target_cards) || (cardsPerPlayer * playerCount);
-    const isClean = stoppedVal === totalTargetCards;
-
-    showDealMeterOutcome(stoppedVal, totalTargetCards, isClean);
     playCardFlick(220);
 
     sendAction("LOCK_DEAL_METER", { stoppedValue: stoppedVal });
@@ -1398,7 +1391,7 @@ function getStampConfig(kind) {
         return { text: "BOUGHT", extraClass: "stamp-bought" };
     }
     if (kind === "CLEAN_DEAL") {
-        return { text: "CLEAN DEAL -20", extraClass: "stamp-clean-deal" };
+        return { text: "PERFECT DEAL -20", extraClass: "stamp-clean-deal" };
     }
     if (kind === "OUT") {
         return { text: "OUT", extraClass: "" };
@@ -1442,6 +1435,25 @@ function attachPlayerStamp(targetPlayerName, kind) {
         const targetNameAnchor = targetPod ? (targetPod.querySelector(".player-pill") || targetPod) : null;
         if (targetNameAnchor) targetNameAnchor.appendChild(stamp);
     }
+}
+
+function showCleanDealStamp(event, deckCard) {
+    if (!event?.player || !deckCard) return false;
+    const rect = deckCard.getBoundingClientRect();
+    if (!rect.width || !rect.height || getComputedStyle(deckCard).visibility === "hidden") return false;
+
+    document.querySelectorAll(".out-stamp.stamp-clean-deal").forEach(el => el.remove());
+    const stamp = document.createElement("div");
+    stamp.className = "out-stamp stamp-clean-deal center-card-stamp";
+    stamp.textContent = "PERFECT DEAL -20";
+    stamp.setAttribute("aria-label", `${event.player} got a perfect deal, minus 20 points`);
+    stamp.style.position = "fixed";
+    stamp.style.left = `${rect.left + rect.width / 2}px`;
+    stamp.style.top = `${rect.top + rect.height / 2}px`;
+    stamp.style.zIndex = "2001";
+    document.body.appendChild(stamp);
+    setTimeout(() => stamp.remove(), Math.max(1000, (Number(event.duration) || 3) * 1000));
+    return true;
 }
 
 // --- New Card Highlight Tracking ---
@@ -2311,6 +2323,32 @@ function playSoftErrorTap() {
         osc.start(start);
         osc.stop(start + 0.085);
     });
+}
+
+function playShanghaiSiren() {
+    if (!canPlaySound("shanghai_siren", 2100)) return;
+    const ctx = getAudioContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(480, now);
+    osc.frequency.linearRampToValueAtTime(740, now + 0.32);
+    osc.frequency.linearRampToValueAtTime(480, now + 0.64);
+    osc.frequency.linearRampToValueAtTime(740, now + 0.96);
+    osc.frequency.linearRampToValueAtTime(480, now + 1.28);
+    osc.frequency.linearRampToValueAtTime(740, now + 1.6);
+    osc.frequency.linearRampToValueAtTime(480, now + 2.04);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.exponentialRampToValueAtTime(0.11, now + 0.07);
+    gain.gain.setValueAtTime(0.11, now + 1.65);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 2.16);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 2.18);
 }
 
 function playLayDownCheer() {
@@ -3361,7 +3399,7 @@ function attachGroupSplitHover(cardsRowEl, groupIdx, groupCardCount) {
 
     cardsRowEl.querySelectorAll(".group-split-guide").forEach(el => el.remove());
 
-    const SHOW_DELAY_MS = 500;
+    const SHOW_DELAY_MS = 900;
 
     const splitGuideEl = document.createElement("button");
     splitGuideEl.type = "button";
@@ -4584,6 +4622,10 @@ function connect() {
     ws.onmessage = (event) => {
         try {
             const data = JSON.parse(event.data);
+            if (data.type === "DEAL_METER_RESULT") {
+                showDealMeterOutcome(data.stoppedValue, data.targetValue, data.isClean === true);
+                return;
+            }
             if (data.type === "SANDBOX_STATUS") {
                 localSandboxEnabled = data.enabled === true;
                 updateSandboxSettingsControl();
@@ -5031,15 +5073,17 @@ function openDetailedScoresModal() {
         roundMins.push(roundScores.length ? Math.min(...roundScores) : null);
     }
     const roundColumnWidth = 40;
-    const scoreTableWidth = 36 + 152 + numRounds * roundColumnWidth + 64;
+    const playerColumnWidth = Math.min(240, Math.max(210, ...sortedStandings.map(entry => (entry.name.length + (entry.name === myName ? 6 : 0)) * 8 + 24)));
+    const totalColumnWidth = 96;
+    const scoreTableWidth = 36 + playerColumnWidth + numRounds * roundColumnWidth + totalColumnWidth;
 
     let html = `
         <table class="detailed-scores-table" style="--score-table-width:${scoreTableWidth}px;">
             <colgroup>
                 <col style="width:36px;">
-                <col style="width:152px;">
+                <col style="width:${playerColumnWidth}px;">
                 ${Array.from({ length: numRounds }, () => `<col style="width:${roundColumnWidth}px;">`).join("")}
-                <col style="width:64px;">
+                <col style="width:${totalColumnWidth}px;">
             </colgroup>
             <thead>
                 <tr>
@@ -5135,7 +5179,8 @@ function handleGameState(incoming, options = {}) {
 
     if (incoming.type === "ERROR") {
         pendingDiscardInstance = null;
-        if (typeof playSoftErrorTap === "function") playSoftErrorTap();
+        // The shared penalty stamp plays its own cue when the event arrives.
+        if (!/invalid shanghai call/i.test(incoming.message || "")) playSoftErrorTap();
         isTablePlayActive = false;
         selectedIndices.clear();
         if (lastKnownState) {
@@ -5904,12 +5949,6 @@ function renderGame(state, options = {}) {
 
     const dealMinigameState = state?.deal_minigame || {};
     const cleanDealEvt = dealMinigameState.clean_deal_event;
-    if (cleanDealEvt && cleanDealEvt.seq && window.__lastCleanDealSeq !== cleanDealEvt.seq) {
-        window.__lastCleanDealSeq = cleanDealEvt.seq;
-        if (typeof triggerCleanDealBroadcastVisual === "function") {
-            triggerCleanDealBroadcastVisual(cleanDealEvt);
-        }
-    }
 
     const currentDealSeq = state.deal_seq ?? dealMinigame.seq ?? 0;
     if (
@@ -6129,7 +6168,10 @@ function renderGame(state, options = {}) {
     }
 
     if (state.status === "PLAYING" && hasRealCards) {
-        document.querySelectorAll(".out-stamp.stamp-clean-deal, .clean-deal-deck-flyer").forEach((el) => el.remove());
+        if (!isDealSequenceRunning && !isDealingPhase && revealedDealSeq === dealSeqForRender &&
+            cleanDealEvt && cleanDealEvt.seq !== window.__lastCleanDealSeq && showCleanDealStamp(cleanDealEvt, deckCardEl)) {
+            window.__lastCleanDealSeq = cleanDealEvt.seq;
+        }
         const dealCompletionKey = `round-${window.currentGameRound}-seq-${state.deal_seq ?? dealMinigame.seq ?? 0}-${state.dealer ?? ""}`;
         if (lastAnimatedDealKey !== dealCompletionKey) {
             lastAnimatedDealKey = dealCompletionKey;
@@ -7245,7 +7287,7 @@ function renderGame(state, options = {}) {
                         cardsRowEl.dataset.hoverSplitIndex = String(pendingSplitBoundary.splitIndex);
                         splitGuideEl.style.left = `${pendingSplitBoundary.localLeft}px`;
                         splitGuideEl.style.display = "block";
-                    }, 140);
+                    }, 700);
                 };
 
                 cardsRowEl.onmouseleave = () => {
@@ -7687,7 +7729,7 @@ function renderGame(state, options = {}) {
     }
 
     const recentEvt = state.recent_event;
-    if (recentEvt && recentEvt.seq && recentEvt.player && recentEvt.kind) {
+    if (recentEvt && recentEvt.seq && recentEvt.player && recentEvt.kind && recentEvt.kind !== "CLEAN_DEAL") {
         const evtKey = `${recentEvt.seq}-${recentEvt.player}-${recentEvt.kind}`;
         if (window.__lastRenderedEventKey !== evtKey) {
             window.__lastRenderedEventKey = evtKey;
@@ -7695,6 +7737,8 @@ function renderGame(state, options = {}) {
            if (recentEvt.kind === "BOUGHT" && typeof playBuyChime === "function") {
                 playBuyChime();
             }
+            if (recentEvt.kind === "SHANGHAI") playShanghaiSiren();
+            if (recentEvt.kind === "SHANGHAI_PENALTY") playSoftErrorTap();
             if (typeof attachPlayerStamp === "function") {
                 attachPlayerStamp(recentEvt.player, recentEvt.kind);
             }
@@ -7707,7 +7751,7 @@ function renderGame(state, options = {}) {
                 clearTimeout(stampClearTimer);
             }
             stampClearTimer = setTimeout(() => {
-                document.querySelectorAll(".out-stamp").forEach((el) => el.remove());
+                document.querySelectorAll(".out-stamp:not(.stamp-clean-deal)").forEach((el) => el.remove());
             }, 2200);
         }
     }
