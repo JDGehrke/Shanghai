@@ -11,8 +11,6 @@ import asyncio
 import time
 
 app = FastAPI()
-
-# Sandbox actions always start disabled and can only be enabled from a local client.
 LOCAL_SANDBOX_ENABLED = False
 
 # =============================================================================
@@ -21,13 +19,13 @@ LOCAL_SANDBOX_ENABLED = False
 CARDS_DEALT = 11
 
 DEAL_MINIGAME_SECONDS = 10
-EVAL_WINDOW_SECONDS = 15
-BUY_WINDOW_SECONDS = 5
+EVAL_WINDOW_SECONDS = 30
+BUY_WINDOW_SECONDS = 10
 
 SPIN_DURATION_SECONDS = 2.5
 GAME_START_COUNTDOWN_SECONDS = 5
 NEXT_ROUND_COUNTDOWN_SECONDS = 3
-ROUND_END_PAUSE_SECONDS = 3
+ROUND_END_PAUSE_SECONDS = 5
 
 ROUND_CONTRACTS = {
     1: [{"type": "Set", "size": 3}, {"type": "Set", "size": 3}],
