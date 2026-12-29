@@ -17,6 +17,7 @@ let isTablePlayActive = false;
 
 // --- Round End Animation State ---
 let animatedRoundKey = null;
+let restoreRoundEndOnNextRender = false;
 let stampClearTimer = null;
 
 // --- Deal Minigame & Pre-Eval Dealing State ---
@@ -123,6 +124,14 @@ function canDrawNow(state, playerName) {
     if (state.eval_window?.open) return false;
     if (isShanghaiBlockingGame(state)) return false;
     return true;
+}
+
+function pickUpDiscard() {
+    const state = lastKnownState;
+    if (!canDrawNow(state, myName) || state.discard_blocked || !state.pile_top) return;
+    window._pendingPilePickupActor = myName;
+    window._pendingPilePickupCard = state.pile_top;
+    sendAction("DRAW_FROM_PILE");
 }
 
 function canActOnTurn(state, playerName, requireDrawn = true) {
@@ -233,14 +242,6 @@ function applyCardBackTheme(slug) {
     const matched = themes.find(t => t.slug === slug) || themes[0];
     document.body.dataset.cardBack = matched.slug;
 
-    try {
-        localStorage.setItem(CARD_BACK_STORAGE_KEY, matched.slug);
-        const playerKey = getPlayerCardBackKey();
-        if (playerKey !== CARD_BACK_STORAGE_KEY) {
-            localStorage.setItem(playerKey, matched.slug);
-        }
-    } catch (_) {}
-
     document.querySelectorAll("[data-card-back-option]").forEach(el => {
         const isSelected = el.dataset.cardBackOption === matched.slug;
         el.classList.toggle("active", isSelected);
@@ -284,42 +285,13 @@ function clearSavedCardBackStorage(playerName = "") {
 
 function getSavedCardBackSlug(playerName = "") {
     const themes = window.CARD_BACK_THEMES || [];
-    if (!themes.length) return null;
-
-    const cleanName = String(playerName || myName || "").trim();
-    if (cleanName) {
-        try {
-            const perPlayerSlug = localStorage.getItem(getPlayerCardBackKey(cleanName));
-            if (perPlayerSlug && themes.some(t => t.slug === perPlayerSlug)) {
-                return perPlayerSlug;
-            }
-        } catch (_) {}
-    }
-
-    const bodySlug = document.body?.dataset?.cardBack;
-    if (bodySlug && themes.some(t => t.slug === bodySlug)) {
-        return bodySlug;
-    }
-
-    try {
-        const storedSlug = localStorage.getItem(CARD_BACK_STORAGE_KEY);
-        if (storedSlug && themes.some(t => t.slug === storedSlug)) {
-            return storedSlug;
-        }
-    } catch (_) {}
-
-    return null;
+    const slug = document.body?.dataset?.cardBack;
+    return themes.some(t => t.slug === slug) ? slug : null;
 }
 
 function getInitialCardBackSlug() {
     const themes = window.CARD_BACK_THEMES || [];
-    if (!themes.length) return null;
-
-    if (preserveCardBackOnNextConnect) {
-        return getSavedCardBackSlug() || themes[0].slug;
-    }
-
-    return getSavedCardBackSlug() || themes[0].slug;
+    return getSavedCardBackSlug() || themes[0]?.slug || null;
 }
 
 function renderCardBackList(container) {
@@ -514,42 +486,13 @@ function clearSavedCardFrontStorage(playerName = "") {
 
 function getSavedCardFrontSlug(playerName = "") {
     const themes = window.CARD_FRONT_THEMES || [];
-    if (!themes.length) return null;
-
-    const cleanName = String(playerName || myName || "").trim();
-    if (cleanName) {
-        try {
-            const perPlayerSlug = localStorage.getItem(getPlayerCardFrontKey(cleanName));
-            if (perPlayerSlug && themes.some(t => t.slug === perPlayerSlug)) {
-                return perPlayerSlug;
-            }
-        } catch (_) {}
-    }
-
-    const bodySlug = document.body?.dataset?.cardFront;
-    if (bodySlug && themes.some(t => t.slug === bodySlug)) {
-        return bodySlug;
-    }
-
-    try {
-        const storedSlug = localStorage.getItem(CARD_FRONT_STORAGE_KEY);
-        if (storedSlug && themes.some(t => t.slug === storedSlug)) {
-            return storedSlug;
-        }
-    } catch (_) {}
-
-    return null;
+    const slug = document.body?.dataset?.cardFront;
+    return themes.some(t => t.slug === slug) ? slug : null;
 }
 
 function getInitialCardFrontSlug() {
     const themes = window.CARD_FRONT_THEMES || [];
-    if (!themes.length) return null;
-
-    if (preserveCardFrontOnNextConnect) {
-        return getSavedCardFrontSlug() || themes[0].slug;
-    }
-
-    return getSavedCardFrontSlug() || themes[0].slug;
+    return getSavedCardFrontSlug() || themes[0]?.slug || null;
 }
 
 function getActiveCardFrontTheme() {
@@ -628,14 +571,6 @@ function applyCardFrontTheme(slug) {
     if (document.body) {
         document.body.dataset.cardFront = matched.slug;
     }
-
-    try {
-        localStorage.setItem(CARD_FRONT_STORAGE_KEY, matched.slug);
-        const playerKey = getPlayerCardFrontKey();
-        if (playerKey !== CARD_FRONT_STORAGE_KEY) {
-            localStorage.setItem(playerKey, matched.slug);
-        }
-    } catch (_) {}
 
     document.querySelectorAll("[data-card-front-option]").forEach(el => {
         const isSelected = el.dataset.cardFrontOption === matched.slug;
@@ -982,6 +917,10 @@ function renderSettingsCardThemePicker(containerId, themes, kind, selectedSlug) 
             cardEl.style.setProperty("--card-front-wild-bg", theme.wildBg);
             cardEl.style.setProperty("--card-front-wild-border", theme.wildBorder);
             cardEl.style.setProperty("--card-front-wild-frame", theme.wildFrame || "rgba(212,160,23,0.45)");
+            // Preview the browsed theme even while another theme is applied to the game.
+            cardEl.style.color = card.value === "Joker"
+                ? (theme.wildInkJoker || theme.inkJoker || theme.wildInkBlack || theme.inkBlack || "#18201d")
+                : card.className === "red" ? (theme.inkRed || "#c62828") : (theme.inkBlack || "#18201d");
             cardEl.innerHTML = card.value === "Joker"
                 ? `<div class="card-corner-tl"><span class="card-rank">J</span></div><div class="lobby-joker-mark">★</div><div class="card-corner-br"><span class="card-rank">J</span></div>`
                 : buildPlayingCardInnerHTML(card);
@@ -1038,12 +977,42 @@ document.addEventListener("DOMContentLoaded", () => {
     const closeSettingsBtn = document.getElementById("closeCardSettingsBtn");
     const settingsOverlay = document.getElementById("cardSettingsOverlay");
     const soundToggleBtn = document.getElementById("soundToggleBtn");
+    const fullscreenBtn = document.getElementById("fullscreenToggleBtn");
+    const leaveGameBtn = document.getElementById("leaveGameBtn");
     const sandboxSection = document.getElementById("sandboxSettingsSection");
     const sandboxToggleBtn = document.getElementById("sandboxSettingsToggle");
     const applyCardThemesBtn = document.getElementById("applyCardThemesBtn");
     if (sandboxSection) sandboxSection.style.display = isLocalHost ? "flex" : "none";
 
     if (applyCardThemesBtn) applyCardThemesBtn.addEventListener("click", applySettingsCardThemes);
+
+    const syncFullscreenButton = () => {
+        if (!fullscreenBtn) return;
+        fullscreenBtn.textContent = document.fullscreenElement ? "Windowed" : "Fullscreen";
+        fullscreenBtn.disabled = !document.documentElement.requestFullscreen || !document.fullscreenEnabled;
+        if (fullscreenBtn.disabled) fullscreenBtn.textContent = "Unavailable";
+    };
+    if (fullscreenBtn) {
+        syncFullscreenButton();
+        document.addEventListener("fullscreenchange", syncFullscreenButton);
+        fullscreenBtn.addEventListener("click", async () => {
+            try {
+                if (document.fullscreenElement) await document.exitFullscreen();
+                else await document.documentElement.requestFullscreen();
+            } catch (err) {
+                console.warn("Full screen is unavailable:", err);
+            }
+            syncFullscreenButton();
+        });
+    }
+    if (leaveGameBtn) leaveGameBtn.addEventListener("click", () => {
+        closeCardSettingsModal();
+        if (ws && ws.readyState === WebSocket.OPEN) {
+            sendAction("LEAVE_GAME");
+        } else {
+            startNewGameLobby(false);
+        }
+    });
 
     if (sandboxToggleBtn) {
         sandboxToggleBtn.addEventListener("click", () => {
@@ -1452,6 +1421,7 @@ function showCleanDealStamp(event, deckCard) {
     stamp.style.top = `${rect.top + rect.height / 2}px`;
     stamp.style.zIndex = "2001";
     document.body.appendChild(stamp);
+    playPerfectDealHorns();
     setTimeout(() => stamp.remove(), Math.max(1000, (Number(event.duration) || 3) * 1000));
     return true;
 }
@@ -1463,6 +1433,8 @@ let newCardIndices = new Set();
 
 // --- Drag-to-Split Hand Group Tracking ---
 let handGroups = [];
+let handGroupCategories = [];
+let handRunWildRanks = new Map();
 let cardInstanceKeys = [];
 let pendingDiscardInstance = null;
 let activeDraggedCardKey = null;
@@ -2351,6 +2323,48 @@ function playShanghaiSiren() {
     osc.stop(now + 2.18);
 }
 
+function playPerfectDealHorns() {
+    if (!canPlaySound("perfect_deal_horns", 1500)) return;
+    const ctx = getAudioContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    // Two short blasts followed by a longer celebratory horn.
+    for (const [offset, duration] of [[0, 0.16], [0.22, 0.16], [0.44, 0.65]]) {
+        const start = now + offset;
+        const filter = ctx.createBiquadFilter();
+        const gain = ctx.createGain();
+        filter.type = "bandpass";
+        filter.frequency.value = 1150;
+        filter.Q.value = 0.75;
+        gain.gain.setValueAtTime(0.001, start);
+        gain.gain.exponentialRampToValueAtTime(0.13, start + 0.025);
+        gain.gain.setValueAtTime(0.13, start + duration - 0.04);
+        gain.gain.exponentialRampToValueAtTime(0.001, start + duration);
+        filter.connect(gain);
+        gain.connect(ctx.destination);
+        for (const baseFrequency of [185, 233, 277]) {
+            const frequency = baseFrequency * Math.pow(2, 2 / 12);
+            for (const voice of [
+                { type: "sawtooth", detune: -7, level: 0.7 },
+                { type: "square", detune: 7, level: 0.3 }
+            ]) {
+                const osc = ctx.createOscillator();
+                const voiceGain = ctx.createGain();
+                osc.type = voice.type;
+                osc.detune.value = voice.detune;
+                osc.frequency.setValueAtTime(frequency * 0.96, start);
+                osc.frequency.linearRampToValueAtTime(frequency, start + 0.025);
+                voiceGain.gain.value = voice.level;
+                osc.connect(voiceGain);
+                voiceGain.connect(filter);
+                osc.start(start);
+                osc.stop(start + duration);
+            }
+        }
+    }
+}
+
 function playLayDownCheer() {
     if (!canPlaySound("lay_down_cheer", 1500)) return;
     const ctx = getAudioContext();
@@ -2733,6 +2747,106 @@ function fitHandRowToContainer(handContainer, options = {}) {
 
 let pendingNewGroup = false;
 
+function syncHandGroupCategories() {
+    const previous = handGroupCategories;
+    const next = handGroups.map(group => ({ keys: [...group], type: "" }));
+    const matches = [];
+    next.forEach((group, nextIndex) => {
+        const keys = new Set(group.keys);
+        previous.forEach((old, oldIndex) => {
+            const overlap = old.keys.filter(key => keys.has(key)).length;
+            if (overlap) matches.push({ nextIndex, oldIndex, overlap });
+        });
+    });
+    matches.sort((a, b) => b.overlap - a.overlap);
+    const usedNext = new Set();
+    const usedOld = new Set();
+    for (const match of matches) {
+        if (usedNext.has(match.nextIndex) || usedOld.has(match.oldIndex)) continue;
+        next[match.nextIndex].type = previous[match.oldIndex].type;
+        usedNext.add(match.nextIndex);
+        usedOld.add(match.oldIndex);
+    }
+    handGroupCategories = next;
+}
+
+function applyGroupSpacing(row, indices, hand, category) {
+    row.classList.toggle("run-group", category === "Run");
+    row.classList.toggle("set-group", category === "Set");
+    row.classList.toggle("discard-group", category === "Discard");
+    const cards = Array.from(row.querySelectorAll(".playing-card"));
+    const groupCards = indices.map(index => hand[index]);
+    if (category === "Set") {
+        cards.forEach((el, index) => {
+            if (!index) return;
+            const a = groupCards[index - 1], b = groupCards[index];
+            if (a && b && !isWildCard(a) && !isWildCard(b) && getRunCardValue(a) !== getRunCardValue(b)) {
+                el.style.setProperty("--run-gap", "14px");
+            }
+        });
+    }
+    if (category !== "Run") return;
+
+    const natural = groupCards.map(card => card && !isWildCard(card) ? getRunCardValue(card) : undefined);
+    const naturalRanks = natural.filter(value => value !== undefined);
+    let direction = -1;
+    for (let i = 1; i < naturalRanks.length; i++) {
+        if (naturalRanks[i] !== naturalRanks[i - 1]) {
+            direction = Math.sign(naturalRanks[i] - naturalRanks[i - 1]);
+            break;
+        }
+    }
+    row.dataset.runDirection = String(direction);
+    const ranks = [...natural];
+    groupCards.forEach((card, index) => {
+        if (!card || !isWildCard(card)) return;
+        const key = cardInstanceKeys[indices[index]];
+        const previous = ranks.slice(0, index).findLast(value => value !== undefined);
+        const following = natural.slice(index + 1).find(value => value !== undefined);
+        const inferred = previous !== undefined ? previous + direction : following !== undefined ? following - direction : undefined;
+        const autoRank = inferred >= 3 && inferred <= 14 ? inferred : undefined;
+        ranks[index] = handRunWildRanks.get(key) ?? autoRank;
+    });
+    cards.forEach((el, index) => {
+        if (ranks[index] !== undefined) el.dataset.runRank = String(ranks[index]);
+        if (!index) return;
+        const a = ranks[index - 1], b = ranks[index];
+        const previous = groupCards[index - 1], current = groupCards[index];
+        if (a === undefined || b === undefined || !previous || !current) return;
+        if (!isWildCard(previous) && !isWildCard(current) && previous.suit !== current.suit) return;
+        if (Math.sign(b - a) !== direction) return;
+        const missing = Math.abs(b - a) - 1;
+        if (missing > 0) el.style.setProperty("--run-gap", `${Math.min(missing, 4) * 14}px`);
+    });
+}
+
+// A wild dropped into a wide run gap takes the rank nearest the pointer.
+function setRunWildRankFromDrop(row, key, clientX) {
+    const hand = lastKnownState?.players?.[myName]?.hand || [];
+    const card = hand[cardInstanceKeys.indexOf(key)];
+    if (!card || !isWildCard(card)) return;
+    handRunWildRanks.delete(key);
+    if (!row?.classList.contains("run-group") || !Number.isFinite(clientX)) return;
+    const cards = Array.from(row.querySelectorAll(".playing-card"))
+        .filter(el => el.dataset.cardKey !== key && el.dataset.runRank);
+    for (let i = 1; i < cards.length; i++) {
+        const left = cards[i - 1], right = cards[i];
+        const a = Number(left.dataset.runRank), b = Number(right.dataset.runRank);
+        const missing = Math.abs(b - a) - 1;
+        const leftCard = hand[cardInstanceKeys.indexOf(left.dataset.cardKey)];
+        const rightCard = hand[cardInstanceKeys.indexOf(right.dataset.cardKey)];
+        if (missing <= 0 || Math.sign(b - a) !== Number(row.dataset.runDirection) ||
+            (!isWildCard(leftCard) && !isWildCard(rightCard) && leftCard?.suit !== rightCard?.suit)) continue;
+        const leftRect = left.getBoundingClientRect(), rightRect = right.getBoundingClientRect();
+        const start = leftRect.left + Math.min(leftRect.width, 46) / 2;
+        const end = rightRect.left + Math.min(rightRect.width, 46) / 2;
+        if (end <= start || clientX < start || clientX >= end) continue;
+        const slot = Math.min(missing - 1, Math.floor((clientX - start) / (end - start) * missing));
+        handRunWildRanks.set(key, a + Math.sign(b - a) * (slot + 1));
+        return;
+    }
+}
+
 function normalizeHandGroups() {
     if (!Array.isArray(handGroups)) {
         handGroups = [];
@@ -2850,6 +2964,22 @@ function clearAllHandInsertMarkers() {
         }
     });
 }
+
+// Drag events can skip a row's dragleave when crossing overlapping cards.
+// Clear the previous row as soon as the pointer enters a different target.
+document.addEventListener("dragover", (e) => {
+    if (!draggingHandCardKey && !activeDraggedCardKey) return;
+    const target = e.target instanceof Element ? e.target : null;
+    const row = target?.closest(".hand-group-cards-row") || null;
+    document.querySelectorAll(".hand-insert-marker").forEach(marker => {
+        const previousRow = marker.closest(".hand-group-cards-row");
+        if (previousRow && previousRow !== row) clearReorderIndicators(previousRow);
+    });
+    const cluster = target?.closest(".hand-group-cluster") || null;
+    document.querySelectorAll(".hand-group-cluster.drag-over").forEach(el => {
+        if (el !== cluster) el.classList.remove("drag-over");
+    });
+}, true);
 
 function updateReorderShiftPreview(rowEl, clientX, draggedKey) {
     if (!rowEl) return;
@@ -4424,6 +4554,48 @@ const RENDER_WS_BASE = isLocalHost
     ? "ws://127.0.0.1:8000"
     : "wss://shanghai-dtyp.onrender.com";
 
+function showConnectionScreen(title, detail) {
+    const screen = document.getElementById("connection-screen");
+    if (!screen) return;
+    document.getElementById("connection-title").textContent = title;
+    document.getElementById("connection-detail").textContent = detail;
+    screen.style.display = "flex";
+}
+
+function hideConnectionScreen() {
+    const screen = document.getElementById("connection-screen");
+    if (screen) screen.style.display = "none";
+}
+
+async function waitForGameServer() {
+    const started = Date.now();
+    const healthUrl = `${RENDER_WS_BASE.replace(/^ws/, "http")}/health`;
+    showConnectionScreen("Connecting to server", "Checking the game server. It may take a moment to wake up.");
+    while (true) {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 65000);
+        try {
+            const response = await fetch(healthUrl, { signal: controller.signal, cache: "no-store" });
+            if (response.ok && (await response.json()).status === "ready") {
+                hideConnectionScreen();
+                const setup = document.getElementById("setup");
+                if (setup) setup.style.display = "";
+                return;
+            }
+        } catch (err) {
+            // A sleeping server or a temporary connection failure can be retried.
+        } finally {
+            clearTimeout(timeout);
+        }
+        showConnectionScreen("Connecting to server", Date.now() - started > 15000
+            ? "The server may be waking up. Retrying automatically."
+            : "Waiting for the game server. Retrying automatically.");
+        await new Promise(resolve => setTimeout(resolve, 3000));
+    }
+}
+
+document.addEventListener("DOMContentLoaded", waitForGameServer);
+
 function resetClientGameState() {
     selectedIndices.clear();
     pendingDiscardInstance = null;
@@ -4433,11 +4605,14 @@ function resetClientGameState() {
     lastKnownState = null;
     isTablePlayActive = false;
     animatedRoundKey = null;
+    restoreRoundEndOnNextRender = false;
     playedRoundCheerKey = null;
     previousHandSnapshot = null;
     newCardCounts = new Map();
     newCardIndices = new Set();
     handGroups = [];
+    handGroupCategories = [];
+    handRunWildRanks.clear();
     cardInstanceKeys = [];
     visibleGroupsWithOrigIdx = [];
     pendingAutoNewGroupKeys = [];
@@ -4456,7 +4631,6 @@ function resetClientGameState() {
     activeDealSeq = null;
     evalEndsAtMs = 0;
     buyEndsAtMs = 0;
-    persistentRoundWinners = {};
     prevDeckCountForAnim = null;
     prevPileTopForAnim = null;
     prevCardCountsForAnim = new Map();
@@ -4490,14 +4664,16 @@ function resetClientGameState() {
     document.querySelectorAll(".out-stamp").forEach(el => el.remove());
 }
 
-function startNewGameLobby() {
-    const activeBackSlug = getSavedCardBackSlug() || document.body?.dataset?.cardBack || null;
+function startNewGameLobby(requestNewLobby = true) {
+    hideConnectionScreen();
+    sessionStorage.removeItem("shanghai_room_id");
+    const activeBackSlug = requestNewLobby ? (getSavedCardBackSlug() || document.body?.dataset?.cardBack || null) : null;
     preserveCardBackOnNextConnect = Boolean(activeBackSlug);
 
-    const activeFrontSlug = getSavedCardFrontSlug() || document.body?.dataset?.cardFront || null;
+    const activeFrontSlug = requestNewLobby ? (getSavedCardFrontSlug() || document.body?.dataset?.cardFront || null) : null;
     preserveCardFrontOnNextConnect = Boolean(activeFrontSlug);
 
-    if (ws && ws.readyState === WebSocket.OPEN) {
+    if (requestNewLobby && ws && ws.readyState === WebSocket.OPEN) {
         sendAction("NEW_GAME");
     }
 
@@ -4505,17 +4681,27 @@ function startNewGameLobby() {
     ws = null;
     if (socketToClose) {
         socketToClose.onclose = null;
+        socketToClose.onmessage = null;
+        if (!requestNewLobby) {
+            try { socketToClose.close(1000, "Leaving game"); } catch (err) {}
+        } else {
         setTimeout(() => {
             try {
                 socketToClose.close(1000, "Starting new game");
             } catch (err) {}
         }, 80);
+        }
     }
 
     myName = "";
     resetClientGameState();
     clearSavedCardBackStorage();
     clearSavedCardFrontStorage();
+
+    if (!requestNewLobby) {
+        resetCardBackToFirst();
+        resetCardFrontToFirst();
+    }
 
     if (activeBackSlug) {
         applyCardBackTheme(activeBackSlug);
@@ -4552,28 +4738,24 @@ function connect() {
     
     const candidateName = enteredName;
     myName = candidateName;
-    const roomId = "family";
+    const roomId = sessionStorage.getItem("shanghai_room_id") || "family";
 
-    const existingPlayerSlug = getSavedCardBackSlug(candidateName);
-    if (preserveCardBackOnNextConnect || existingPlayerSlug) {
-        const slugToKeep = existingPlayerSlug || getSavedCardBackSlug(candidateName);
-        if (slugToKeep) {
-            applyCardBackTheme(slugToKeep);
-        }
-        preserveCardBackOnNextConnect = false;
+    if (preserveCardBackOnNextConnect) {
+        const slugToKeep = getSavedCardBackSlug();
+        if (slugToKeep) applyCardBackTheme(slugToKeep);
+        else resetCardBackToFirst();
     } else {
         resetCardBackToFirst();
     }
-    const existingPlayerFrontSlug = getSavedCardFrontSlug(candidateName);
-    if (preserveCardFrontOnNextConnect || existingPlayerFrontSlug) {
-        const frontToKeep = existingPlayerFrontSlug || getSavedCardFrontSlug();
-        if (frontToKeep) {
-            applyCardFrontTheme(frontToKeep);
-        }
-        preserveCardFrontOnNextConnect = false;
+    if (preserveCardFrontOnNextConnect) {
+        const frontToKeep = getSavedCardFrontSlug();
+        if (frontToKeep) applyCardFrontTheme(frontToKeep);
+        else resetCardFrontToFirst();
     } else {
         resetCardFrontToFirst();
     }
+    preserveCardBackOnNextConnect = false;
+    preserveCardFrontOnNextConnect = false;
 
     const setupEl = document.getElementById("setup");
     const gameEl = document.getElementById("game");
@@ -4582,8 +4764,11 @@ function connect() {
     const statusEl = document.getElementById("status-msg");
 
     if (setupEl) setupEl.style.display = "none";
-    if (gameEl) gameEl.style.display = "flex";
-    if (lobbyEl) lobbyEl.style.display = "block";
+    if (gameEl) gameEl.style.display = "none";
+    if (lobbyEl) lobbyEl.style.display = "none";
+    showConnectionScreen("Connecting to table", "Waiting for the game server to send the current table state.");
+    const setupMessage = document.getElementById("setup-connection-message");
+    if (setupMessage) setupMessage.textContent = "";
     if (displayNameEl) displayNameEl.textContent = candidateName;
     if (statusEl) {
         statusEl.textContent = "Connecting to table (waking server if idle)...";
@@ -4594,26 +4779,12 @@ function connect() {
     }
 
     let rejectedByServer = false;
+    let receivedGameState = false;
     const wsUrl = `${RENDER_WS_BASE}/ws/${encodeURIComponent(roomId)}/${encodeURIComponent(candidateName)}`;
     ws = new WebSocket(wsUrl);
 
     ws.onopen = () => {
         if (isLocalHost) sendAction("SANDBOX_STATUS");
-        if (preserveCardBackOnNextConnect) {
-            const activeSlug = getSavedCardBackSlug(candidateName);
-            if (activeSlug && typeof sendAction === "function") {
-                sendAction("SET_CARD_BACK", { cardBack: activeSlug });
-            }
-            preserveCardBackOnNextConnect = false;
-        }
-        if (preserveCardFrontOnNextConnect) {
-            const activeFrontSlug = getSavedCardFrontSlug(candidateName);
-            if (activeFrontSlug && typeof sendAction === "function") {
-                sendAction("SET_CARD_FRONT", { cardFront: activeFrontSlug });
-            }
-            preserveCardFrontOnNextConnect = false;
-        }
-
         if (statusEl) {
             statusEl.innerHTML = `Connected as <strong style="color:#f1c40f;">${candidateName}</strong>`;
         }
@@ -4622,6 +4793,27 @@ function connect() {
     ws.onmessage = (event) => {
         try {
             const data = JSON.parse(event.data);
+            if (data.type === "GAME_STATE" && !receivedGameState) {
+                receivedGameState = true;
+                hideConnectionScreen();
+                if (gameEl) gameEl.style.display = "flex";
+            }
+            if (data.type === "LEFT_GAME") {
+                startNewGameLobby(false);
+                if (data.joinLobby) {
+                    sessionStorage.setItem("shanghai_room_id", data.roomId);
+                    if (inputEl) inputEl.value = candidateName;
+                    connect();
+                }
+                return;
+            }
+            if (data.type === "GAME_STATE" && data.state?.room_id) {
+                sessionStorage.setItem("shanghai_room_id", data.state.room_id);
+            }
+            if (data.resumed && (data.state?.status === "ROUND_END" || data.state?.status === "GAME_OVER")) {
+                animatedRoundKey = null;
+                restoreRoundEndOnNextRender = true;
+            }
             if (data.type === "DEAL_METER_RESULT") {
                 showDealMeterOutcome(data.stoppedValue, data.targetValue, data.isClean === true);
                 return;
@@ -4656,6 +4848,7 @@ function connect() {
                 handleGameState(data, { source: "ws" });
 
                 if (!alreadyInGame) {
+                    hideConnectionScreen();
                     myName = "";
                     if (gameEl) gameEl.style.display = "none";
                     if (lobbyEl) lobbyEl.style.display = "none";
@@ -4686,6 +4879,14 @@ function connect() {
     };
 
     ws.onclose = (event) => {
+        if (!receivedGameState && !rejectedByServer) {
+            if (gameEl) gameEl.style.display = "none";
+            if (lobbyEl) lobbyEl.style.display = "none";
+            if (setupEl) setupEl.style.display = "none";
+            if (setupMessage) setupMessage.textContent = "The table connection failed. Please try joining again.";
+            waitForGameServer();
+            return;
+        }
         if (rejectedByServer) {
             preserveCardBackOnNextConnect = false;
             clearSavedCardBackStorage(candidateName);
@@ -4887,7 +5088,7 @@ function renderRoundEndScreen(state) {
             const newGameBtn = document.createElement("button");
             newGameBtn.innerText = "New Game";
             newGameBtn.style.cssText = "flex:1; padding:14px; font-size:15px; background:#e74c3c; color:#511913; font-weight:bold; border-radius:6px; cursor:pointer;";
-            newGameBtn.onclick = startNewGameLobby;
+            newGameBtn.onclick = () => startNewGameLobby(true);
             buttonsContainer.appendChild(newGameBtn);
         } else {
             const myPlayer = (state.players && state.players[myName]) ? state.players[myName] : {};
@@ -4905,18 +5106,23 @@ function renderRoundEndScreen(state) {
     if (animatedRoundKey === roundKey) return;
     animatedRoundKey = roundKey;
 
+    const restoreStandings = restoreRoundEndOnNextRender;
+    restoreRoundEndOnNextRender = false;
+
     listEl.innerHTML = "";
     const rowMap = new Map();
 
     const prevOrderStandings = [...summary.standings].sort((a, b) => {
+        if (restoreStandings) return a.new_score - b.new_score || String(a.name).localeCompare(String(b.name));
         const aPrev = a.previous_score ?? (a.new_score - (a.went_out ? 0 : (a.round_points ?? 0)));
         const bPrev = b.previous_score ?? (b.new_score - (b.went_out ? 0 : (b.round_points ?? 0)));
         const prevDiff = aPrev - bPrev;
         if (prevDiff !== 0) return prevDiff;
-        const scoreDiff = (a.new_score ?? 0) - (b.new_score ?? 0);
-        if (scoreDiff !== 0) return scoreDiff;
         return String(a.name).localeCompare(String(b.name));
     });
+
+    const previousRanks = getScoreRankLabels(summary.standings, entry => entry.previous_score ?? (entry.new_score - (entry.went_out ? 0 : (entry.round_points ?? 0))));
+    const finalRanks = getScoreRankLabels(summary.standings, entry => entry.new_score);
 
     prevOrderStandings.forEach((entry, idx) => {
         const isCurrentPlayer = entry.name === myName;
@@ -4935,7 +5141,7 @@ function renderRoundEndScreen(state) {
         rankBadge.style.fontWeight = "800";
         rankBadge.style.fontSize = "16px";
         rankBadge.style.color = isCurrentPlayer ? "#f8fafc" : "rgba(248, 250, 252, 0.65)";
-        rankBadge.innerText = `#${idx + 1}`;
+        rankBadge.innerText = (restoreStandings ? finalRanks : previousRanks).get(entry.name);
 
         const row = document.createElement("div");
         row.style.flex = "1";
@@ -4965,7 +5171,7 @@ function renderRoundEndScreen(state) {
         deltaBadge.style.fontSize = "14px";
         deltaBadge.style.fontWeight = "bold";
         deltaBadge.style.color = "#f1c40f";
-        deltaBadge.style.opacity = "0";
+        deltaBadge.style.opacity = restoreStandings ? "1" : "0";
         deltaBadge.style.transition = "opacity 0.35s ease";
         deltaBadge.innerText = entry.went_out
             ? "OUT"
@@ -4976,7 +5182,7 @@ function renderRoundEndScreen(state) {
         scoreSpan.style.fontWeight = "bold";
         scoreSpan.style.minWidth = "70px";
         scoreSpan.style.textAlign = "right";
-        scoreSpan.innerText = `${entry.previous_score} pts`;
+        scoreSpan.innerText = `${restoreStandings ? entry.new_score : entry.previous_score} pts`;
 
         rightSide.appendChild(deltaBadge);
         rightSide.appendChild(scoreSpan);
@@ -4988,6 +5194,8 @@ function renderRoundEndScreen(state) {
 
         rowMap.set(entry.name, { rowWrap, rankBadge, row, leftSide, deltaBadge, scoreSpan, entry });
     });
+
+    if (restoreStandings) return;
 
     setTimeout(() => {
         summary.standings.forEach((entry) => {
@@ -5004,12 +5212,12 @@ function renderRoundEndScreen(state) {
             firstRects.set(name, item.rowWrap.getBoundingClientRect().top);
         });
 
-        const sorted = [...summary.standings].sort((a, b) => a.new_score - b.new_score);
+        const sorted = [...summary.standings].sort((a, b) => a.new_score - b.new_score || String(a.name).localeCompare(String(b.name)));
         sorted.forEach((entry, idx) => {
             const item = rowMap.get(entry.name);
             if (!item) return;
             const displayName = entry.name === myName ? `${entry.name} (You)` : entry.name;
-            item.rankBadge.innerText = `#${idx + 1}`;
+            item.rankBadge.innerText = finalRanks.get(entry.name);
             item.leftSide.innerText = displayName;
             listEl.appendChild(item.rowWrap);
         });
@@ -5028,7 +5236,19 @@ function renderRoundEndScreen(state) {
     }, 1850);
 }
 
-let persistentRoundWinners = {};
+function getScoreRankLabels(entries, getScore) {
+    const sorted = [...entries].sort((a, b) => getScore(a) - getScore(b) || String(a.name).localeCompare(String(b.name)));
+    const counts = new Map();
+    sorted.forEach(entry => counts.set(getScore(entry), (counts.get(getScore(entry)) || 0) + 1));
+    const labels = new Map();
+    let rank = 0;
+    sorted.forEach((entry, index) => {
+        const score = getScore(entry);
+        if (index === 0 || score !== getScore(sorted[index - 1])) rank = index + 1;
+        labels.set(entry.name, counts.get(score) > 1 ? `T-${rank}` : String(rank));
+    });
+    return labels;
+}
 
 function openDetailedScoresModal() {
     const modal = document.getElementById("detailed-scores-modal");
@@ -5042,18 +5262,11 @@ function openDetailedScoresModal() {
 
     const summary = lastKnownState.round_summary;
     const history = summary.score_history || {};
-    const sortedStandings = [...summary.standings].sort((a, b) => a.new_score - b.new_score);
+    const sortedStandings = [...summary.standings].sort((a, b) => a.new_score - b.new_score || String(a.name).localeCompare(String(b.name)));
+    const scoreRanks = getScoreRankLabels(sortedStandings, entry => entry.new_score);
     const numRounds = Number(summary.round_number) || 0;
 
-    if (summary.round_winners && typeof summary.round_winners === "object") {
-        Object.assign(persistentRoundWinners, summary.round_winners);
-    }
-    if (summary.round_number && summary.winner) {
-        persistentRoundWinners[summary.round_number] = summary.winner;
-    }
-
     const winnersByRound = {
-        ...persistentRoundWinners,
         ...(summary.round_winners || {})
     };
     if (numRounds && summary.winner) {
@@ -5065,13 +5278,6 @@ function openDetailedScoresModal() {
         headerRoundCells += `<th class="score-round-heading">R${r}</th>`;
     }
 
-    const roundMins = [];
-    for (let r = 0; r < numRounds; r++) {
-        const roundScores = sortedStandings
-            .map(s => (history[s.name] || [])[r])
-            .filter(v => typeof v === "number" && Number.isFinite(v));
-        roundMins.push(roundScores.length ? Math.min(...roundScores) : null);
-    }
     const roundColumnWidth = 40;
     const playerColumnWidth = Math.min(240, Math.max(210, ...sortedStandings.map(entry => (entry.name.length + (entry.name === myName ? 6 : 0)) * 8 + 24)));
     const totalColumnWidth = 96;
@@ -5107,17 +5313,14 @@ function openDetailedScoresModal() {
             const roundNum = r + 1;
             const pts = playerHistory[r] !== undefined ? playerHistory[r] : "-";
             const outPlayer = winnersByRound[roundNum] ?? winnersByRound[String(roundNum)];
-            const roundMin = roundMins[r];
-            const wonThisRound = outPlayer
-                ? outPlayer === entry.name
-                : (typeof pts === "number" && roundMin !== null && pts === roundMin);
+            const wonThisRound = outPlayer === entry.name;
 
             roundCells += `<td${wonThisRound ? ' class="score-round-winner"' : ""}>${pts}</td>`;
         }
 
         html += `
             <tr class="${isCurrentPlayer ? "score-current-row" : ""}">
-                <td class="score-rank" style="color:${rankColor};">#${idx + 1}</td>
+                <td class="score-rank" style="color:${rankColor};">${scoreRanks.get(entry.name)}</td>
                 <td class="score-player" title="${playerLabel}">${playerLabel}</td>
                 ${roundCells}
                 <td class="score-total">${entry.new_score}</td>
@@ -5251,6 +5454,8 @@ function handleGameState(incoming, options = {}) {
 
     if (isFreshDealTransition) {
         handGroups = [];
+        handGroupCategories = [];
+        handRunWildRanks.clear();
         cardInstanceKeys = [];
         previousHandSnapshot = null;
         selectedIndices.clear();
@@ -5911,7 +6116,7 @@ function renderGame(state, options = {}) {
         return;
     }
 
-    if (state.status === "ROUND_END") {
+    if (state.status === "ROUND_END" || state.status === "GAME_OVER") {
         renderRoundEndScreen(state);
         return;
     }
@@ -6441,7 +6646,7 @@ function renderGame(state, options = {}) {
             Boolean(state.discard_blocked && isMyTurn && myData && !myData.has_drawn)
         );
 
-        if (state.pile_top) {
+        if (state.pile_top && !isDealingPhase && !isDealSequenceRunning && !isHandStillDealing) {
             const c = state.pile_top;
             const isRed = (c.suit === "♥" || c.suit === "♦" || c.suit === "♡" || c.suit === "♢");
             const isWild = isWildCard(c);
@@ -6500,11 +6705,7 @@ function renderGame(state, options = {}) {
                 return;
             }
             // Discard pile click handler:
-            if (canDrawNow(lastKnownState, myName) && !lastKnownState.discard_blocked && state.pile_top) {
-                window._pendingPilePickupActor = myName;
-                window._pendingPilePickupCard = state.pile_top;
-                sendAction("DRAW_FROM_PILE");
-            }
+            pickUpDiscard();
         };
 
         const isMyTurnToDraw =
@@ -6698,7 +6899,13 @@ function renderGame(state, options = {}) {
         controlsContainer.appendChild(evalInfoEl);
     } else if (isBuyActive) {
         const buyBtn = document.createElement("button");
-        if (myBuysRemaining <= 0) {
+        if (isMyTurn) {
+            buyBtn.innerText = "Pick Up Discard";
+            buyBtn.style.background = "#f1c40f";
+            buyBtn.style.color = "#574800";
+            buyBtn.disabled = !canDrawNow(state, myName) || Boolean(state.discard_blocked) || !state.pile_top;
+            buyBtn.onclick = pickUpDiscard;
+        } else if (myBuysRemaining <= 0) {
             buyBtn.innerText = "No Buys Remaining";
             buyBtn.disabled = true;
             buyBtn.classList.add("buy-btn-disabled");
@@ -6842,6 +7049,8 @@ function renderGame(state, options = {}) {
         controlsContainer.appendChild(waitingEl);
     }
 
+    if (Array.isArray(myData?.hand)) syncHandGroupsWithHand(myData.hand);
+    syncHandGroupCategories();
     const normalizedGroupKey = JSON.stringify(handGroups);
     const newCountsKey = Array.from(newCardCounts.entries())
         .sort((a, b) => a[0].localeCompare(b[0]))
@@ -6849,6 +7058,8 @@ function renderGame(state, options = {}) {
 
     const handRenderKey = JSON.stringify({
         groups: handGroups,
+        categories: handGroupCategories.map(group => group.type),
+        wildRanks: Array.from(handRunWildRanks.entries()),
         hand: (myData.hand || []).map(c => `${c.value}|${c.suit}`),
         selected: Array.from(selectedIndices).sort((a, b) => a - b),
         assigned: isLaydownActive ? assignedHandIndices : null,
@@ -7057,6 +7268,7 @@ function renderGame(state, options = {}) {
                     if (Number.isInteger(targetGroupIdx) && Number.isInteger(sourceGroupIdx) && targetGroupIdx !== sourceGroupIdx) {
                         const targetRow = cardEl.closest(".hand-group-cards-row");
                         const dropSlot = targetRow ? getTargetSlotInRow(targetRow, e.clientX, key) : null;
+                        if (keysToMove.length === 1) setRunWildRankFromDrop(targetRow, key, e.clientX);
                         clearMultiCardDragState();
                         moveCardToGroup(keysToMove, targetGroupIdx, dropSlot);
                         return;
@@ -7328,7 +7540,7 @@ function renderGame(state, options = {}) {
 
                 cardsRowEl.ondragleave = (e) => {
                     if (activeDraggedGroupIdx !== null) return;
-                    if (!e.relatedTarget || !clusterEl.contains(e.relatedTarget)) {
+                    if (!e.relatedTarget || !cardsRowEl.contains(e.relatedTarget)) {
                         clearReorderIndicators(cardsRowEl);
                     }
                 };
@@ -7358,6 +7570,7 @@ function renderGame(state, options = {}) {
                         ? reorderInsertIndex
                         : getTargetSlotInRow(cardsRowEl, e.clientX, movedKey);
 
+                    if (batchSnapshot.length <= 1) setRunWildRankFromDrop(cardsRowEl, movedKey, e.clientX);
                     clearReorderIndicators(cardsRowEl);
                     clearNewCardHighlights();
                     clearMultiCardDragState();
@@ -7441,7 +7654,23 @@ function renderGame(state, options = {}) {
                     const cardEl = buildCardElementForIndex(idx);
                     if (cardEl) cardsRowEl.appendChild(cardEl);
                 });
+                const category = handGroupCategories[gIdx]?.type ?? "";
+                const categoryLabel = document.createElement("label");
+                categoryLabel.className = "hand-group-category";
+                const categorySelect = document.createElement("select");
+                categorySelect.setAttribute("aria-label", `Group ${gIdx + 1} type`);
+                for (const type of ["", "Run", "Set", "Discard"]) {
+                    categorySelect.add(new Option(type, type, false, type === category));
+                }
+                categorySelect.addEventListener("change", () => {
+                    if (!handGroupCategories[gIdx]) return;
+                    handGroupCategories[gIdx].type = categorySelect.value;
+                    renderGame(lastKnownState, { resizeHand: true, resizeReason: "group-change", forceResize: true });
+                });
+                categoryLabel.appendChild(categorySelect);
+                applyGroupSpacing(cardsRowEl, groupIndices, myData.hand, category);
                 attachGroupSplitHover(cardsRowEl, gIdx, groupIndices.length);
+                clusterEl.appendChild(categoryLabel);
                 clusterEl.appendChild(cardsRowEl);
                 clusterEl.appendChild(dragHandle);
                 handContainer.appendChild(clusterEl);
@@ -7688,7 +7917,11 @@ function renderGame(state, options = {}) {
 
                 const prevCards = prevMeldCardCountsForAnim.get(key);
                 const currCards = (mObj.cards || []).length;
-                if (prevCards !== undefined && currCards > prevCards && state.current_turn) {
+                const prevWilds = prevMeldWildCountsForAnim.get(key);
+                const currWilds = (mObj.cards || []).filter(isWildCard).length;
+                const reclaimedWilds = prevWilds !== undefined ? Math.max(0, prevWilds - currWilds) : 0;
+                let incomingFlightStarted = false;
+                if (prevCards !== undefined && (currCards > prevCards || reclaimedWilds > 0) && state.current_turn) {
                     const meldEl = findMeldElement(pName, mIdx);
                     const prevKeys = prevMeldCardsForAnim.get(key) || [];
                     const remainingPrevKeys = [...prevKeys];
@@ -7704,25 +7937,25 @@ function renderGame(state, options = {}) {
                         }
                     }
 
-                    const cardsToFly = addedCards.length > 0
-                        ? addedCards
-                        : [(mObj.cards && mObj.cards[mObj.cards.length - 1]) || { value: "A", suit: "♠" }];
-                    const addedCount = addedCards.length > 0 ? addedCards.length : (currCards - prevCards);
-
-                    for (let i = 0; i < Math.min(cardsToFly.length, 3); i++) {
-                        animateFlyingCard("to_meld", state.current_turn, cardsToFly[i], false, meldEl);
+                    for (const card of addedCards.slice(0, 3)) {
+                        incomingFlightStarted = animateFlyingCard("to_meld", state.current_turn, card, false, meldEl) || incomingFlightStarted;
                     }
-                    playCardFlick(140);
-                    playMeldTap(addedCount);
+                    if (addedCards.length) {
+                        playCardFlick(140);
+                        playMeldTap(addedCards.length);
+                    }
                 }
 
-                const prevWilds = prevMeldWildCountsForAnim.get(key);
-                const currWilds = (mObj.cards || []).filter(isWildCard).length;
-                if (prevWilds !== undefined && currWilds < prevWilds && state.current_turn) {
-                    const meldEl = findMeldElement(pName, mIdx);
-                    const wildCardObj = { value: "2", suit: "♠" };
-                    animateFlyingCard("from_meld_to_player", state.current_turn, wildCardObj, false, meldEl);
-                    playCardFlick(140);
+                if (reclaimedWilds > 0 && state.current_turn) {
+                    const actor = state.current_turn;
+                    const returnWild = () => {
+                        const meldEl = findMeldElement(pName, mIdx);
+                        if (animateFlyingCard("from_meld_to_player", actor, { value: "2", suit: "♠" }, false, meldEl)) {
+                            playCardFlick(140);
+                        }
+                    };
+                    if (incomingFlightStarted) setTimeout(returnWild, 420);
+                    else returnWild();
                 }
             });
         });

@@ -3,6 +3,7 @@
 # =============================================================================
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi.responses import JSONResponse
 from typing import List, Dict, Optional, Tuple
 from itertools import combinations
 import json
@@ -11,6 +12,13 @@ import asyncio
 import time
 
 app = FastAPI()
+
+
+@app.get("/health")
+async def server_health():
+    return JSONResponse({"status": "ready"}, headers={"Access-Control-Allow-Origin": "*", "Cache-Control": "no-store"})
+
+
 LOCAL_SANDBOX_ENABLED = False
 
 # =============================================================================
@@ -1162,10 +1170,16 @@ class GameRoom:
             self._buy_timer_task.cancel()
         self._buy_timer_task = None
 
-    def open_buy_window(self, duration: float = BUY_WINDOW_SECONDS):
+    def _buy_window_duration(self) -> float:
+        everyone_laid_down = bool(self.players) and all(p.has_laid_down for p in self.players.values())
+        return BUY_WINDOW_SECONDS / 2 if everyone_laid_down else BUY_WINDOW_SECONDS
+
+    def open_buy_window(self, duration: Optional[float] = None):
         self.cancel_buy_window()
         if not self.pile or self.status != "PLAYING":
             return
+        if duration is None:
+            duration = self._buy_window_duration()
         self.buy_window_open = True
         self.buy_window_ends_at = time.time() + duration
         self.buy_interested = []
@@ -1515,6 +1529,7 @@ class GameRoom:
         self.round_summary = {
             "round_number": self.current_round,
             "winner": self.round_winner,
+            "round_winners": dict(self.round_winners),
             "standings": summary_rows,
             "score_history": self.score_history,
         }
@@ -1601,6 +1616,7 @@ class GameRoom:
         )
 
         return {
+            "room_id": self.room_id,
             "status": self.status,
             "countdown": self.countdown,
             "selected_starter": self.selected_starter,
@@ -1664,7 +1680,7 @@ class GameRoom:
             },
         }
 
-    async def broadcast_state(self):
+    async def broadcast_state(self, resumed_name: Optional[str] = None):
         def sanitize(obj):
             if hasattr(obj, "to_dict"):
                 return obj.to_dict()
@@ -1682,6 +1698,7 @@ class GameRoom:
                 await websocket.send_text(json.dumps({
                     "type": "GAME_STATE",
                     "state": clean_state,
+                    "resumed": name == resumed_name,
                 }))
             except Exception as e:
                 print(f"Error broadcasting to {name}: {e}")
@@ -1723,6 +1740,21 @@ def rotate_to_new_lobby() -> GameRoom:
     return new_room
 
 
+def lobby_for_departing_player(room: GameRoom) -> GameRoom:
+    """Provide a waiting lobby while the original table continues."""
+    global lobby_counter, current_active_room_id
+    active = get_or_create_active_room()
+    if active is not room and active.status == "WAITING":
+        return active
+    if active is room and room.status == "WAITING":
+        return room
+    lobby_counter += 1
+    current_active_room_id = f"lobby_{lobby_counter}"
+    new_room = GameRoom(current_active_room_id)
+    active_rooms[current_active_room_id] = new_room
+    return new_room
+
+
 async def _reject_ws(websocket: WebSocket, message: str, code: Optional[int] = None):
     await websocket.accept()
     await websocket.send_text(json.dumps({"type": "ERROR", "message": message}))
@@ -1740,9 +1772,10 @@ async def websocket_endpoint(websocket: WebSocket, room_id: str, username: str):
         await _reject_ws(websocket, "Please enter a valid name.")
         return
 
-    room = get_or_create_active_room()
-    if room.status == "GAME_OVER":
-        room = rotate_to_new_lobby()
+    room = active_rooms.get(room_id) if room_id != "family" else None
+    room = room or get_or_create_active_room()
+    if room.status == "GAME_OVER" and username not in room.players:
+        room = lobby_for_departing_player(room)
 
     room_key = room.room_id
 
@@ -1769,9 +1802,10 @@ async def websocket_endpoint(websocket: WebSocket, room_id: str, username: str):
         await _reject_ws(websocket, f'"{username}" is already connected to this table.', code=1008)
         return
 
+    was_reconnecting = username in room.players and room.status != "WAITING"
     await room.add_connection(username, websocket)
     print(f"[JOIN] user={username} (room={room_key}) -> status={room.status}, players={list(room.players.keys())}")
-    await room.broadcast_state()
+    await room.broadcast_state(resumed_name=username if was_reconnecting else None)
 
     cleaned_up = False
 
@@ -1971,7 +2005,7 @@ async def websocket_endpoint(websocket: WebSocket, room_id: str, username: str):
                             await room.broadcast_state()
 
             elif action_type == "TOGGLE_BUY_INTEREST":
-                if room.status == "PLAYING" and room.buy_window_open and username in room.players:
+                if room.status == "PLAYING" and room.buy_window_open and username in room.players and username != room.current_turn_player():
                     player = room.players[username]
                     if player.buys_remaining > 0:
                         if username in room.buy_interested:
@@ -2124,7 +2158,7 @@ async def websocket_endpoint(websocket: WebSocket, room_id: str, username: str):
                         room.finish_round(username)
                     elif reopen_allowed:
                         room.shanghai_reopen_count = next_reopen_count
-                        room._resume_buy_window_after_shanghai(duration=BUY_WINDOW_SECONDS, clear_interested=False)
+                        room._resume_buy_window_after_shanghai(duration=room._buy_window_duration(), clear_interested=False)
                     else:
                         room.buy_window_open = False
                         room.buy_window_ends_at = 0.0
@@ -2363,6 +2397,11 @@ async def websocket_endpoint(websocket: WebSocket, room_id: str, username: str):
                     room.finish_round(username)
 
                 await room.broadcast_state()
+
+            elif action_type == "LEAVE_GAME":
+                lobby = lobby_for_departing_player(room)
+                await websocket.send_json({"type": "LEFT_GAME", "roomId": lobby.room_id, "joinLobby": lobby is not room})
+                break
 
             elif action_type == "NEW_GAME":
                 if room.status in ("GAME_OVER", "ROUND_END", "WAITING"):

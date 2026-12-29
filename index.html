@@ -61,6 +61,37 @@
             text-align: center; box-shadow: 0 8px 20px rgba(0,0,0,0.4);
         }
         #setup input { padding: 12px; font-size: 16px; border-radius: 6px; border: none; margin-right: 8px; }
+
+        .connection-screen {
+            position: fixed;
+            inset: 0;
+            z-index: 12000;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: rgba(8, 30, 19, 0.96);
+            padding: 20px;
+        }
+        .connection-card {
+            width: min(400px, 100%);
+            padding: 28px;
+            border: 1px solid rgba(241, 196, 15, 0.65);
+            border-radius: 12px;
+            background: #102b1e;
+            text-align: center;
+            box-shadow: 0 8px 26px rgba(0, 0, 0, 0.45);
+        }
+        .connection-spinner {
+            width: 34px;
+            height: 34px;
+            margin: 0 auto 16px;
+            border: 3px solid rgba(241, 196, 15, 0.22);
+            border-top-color: #f1c40f;
+            border-radius: 50%;
+            animation: connection-spin 0.9s linear infinite;
+        }
+        @keyframes connection-spin { to { transform: rotate(360deg); } }
+        @media (prefers-reduced-motion: reduce) { .connection-spinner { animation: none; } }
         
         /* Buttons */
         button {
@@ -422,7 +453,13 @@
             align-items: center;
             justify-content: center;
         }
-        .pile-slot { text-align: center; }
+        .pile-slot {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            text-align: center;
+        }
+        #discard-pile { display: flex; align-items: center; justify-content: center; }
         .pile-label {
             display: none;
         }
@@ -756,7 +793,7 @@
             flex: 0 0 auto;
             flex-direction: column;
             align-items: center;
-            gap: 4px;
+            gap: 2px;
             padding: 4px 6px;
             border-radius: 10px;
             background: rgba(255, 255, 255, 0.035);
@@ -765,15 +802,15 @@
         }
 
         .hand-group-drag-handle {
-            width: auto;
-            min-width: 0;
-            height: auto;
-            padding: 1px 6px;
+            width: 36px;
+            min-width: 36px;
+            height: 18px;
+            padding: 0 4px;
             border-radius: 0;
             background: transparent;
             border: none;
             color: rgba(232, 243, 239, 0.32);
-            font-size: 9px;
+            font-size: 12px;
             font-weight: 700;
             letter-spacing: 2px;
             display: inline-flex;
@@ -801,11 +838,42 @@
             gap: 0;
             padding-left: 3px;
             padding-right: 3px;
-            padding-top: 10px;
+            padding-top: 0;
         }
         .hand-group-cards-row .playing-card ~ .playing-card {
             margin-left: calc(-1 * var(--hand-card-overlap, 36px));
             transition: transform 0.15s ease, box-shadow 0.15s ease;
+        }
+        .hand-group-cards-row:is(.run-group, .set-group, .discard-group) .playing-card ~ .playing-card {
+            margin-left: calc(-1 * var(--hand-card-overlap, 36px) - 11px + var(--run-gap, 0px));
+        }
+        .hand-group-category {
+            position: relative;
+            display: inline-flex;
+            align-items: center;
+            color: rgba(232, 243, 239, 0.76);
+        }
+        .hand-group-category select {
+            appearance: none;
+            background: transparent;
+            color: inherit;
+            border: none;
+            padding: 0 8px;
+            text-align: center;
+            text-align-last: center;
+            font-family: "Segoe Script", "Brush Script MT", cursive;
+            font-style: italic;
+            font-size: 14px;
+            cursor: pointer;
+            min-width: 28px;
+        }
+        .hand-group-category select option { background: #173326; color: #e8f3ef; }
+        .hand-group-category::after {
+            content: "▾";
+            position: absolute;
+            right: 2px;
+            font-size: 10px;
+            pointer-events: none;
         }
         .hand-group-cards-row .playing-card {
             z-index: 2;
@@ -1526,16 +1594,77 @@
 </head>
 <body>
 
+    <div id="connection-screen" class="connection-screen" role="status" aria-live="polite">
+        <div class="connection-card">
+            <div class="connection-spinner" aria-hidden="true"></div>
+            <h2 id="connection-title" style="color:#f1c40f; margin:0 0 10px;">Connecting to server</h2>
+            <p id="connection-detail" style="color:#d6e5dc; margin:0;">Checking the game server. It may take a moment to wake up.</p>
+        </div>
+    </div>
+
     <!-- Login / Setup -->
-    <div id="setup">
+    <div id="setup" style="display:none;">
         <h1 style="margin-top:0; color:#f1c40f;">Shanghai Rummy</h1>
         <p style="color:#ccc;">Enter your name to join the Family Table</p>
         <input type="text" id="username" placeholder="Your Name" maxlength="25">
         <button onclick="connect()">Join Game</button>
+        <p id="setup-connection-message" role="status" style="color:#d6e5dc; margin:12px 0 0;"></p>
     </div>
 
     <!-- Main Game Board / Lobby -->
     <div id="game">
+                <!-- CARD SETTINGS & GAME INFO BUTTONS -->
+                <button id="cardSettingsBtn" class="game-info-btn card-settings-btn" type="button" aria-label="Settings">⚙</button>
+                <button id="gameInfoBtn" class="game-info-btn game-info-btn-left" type="button" aria-label="Game Info & Scores">☰</button>
+
+                <div id="gameInfoOverlay" class="game-info-overlay" style="display: none;">
+                    <div class="game-info-modal game-info-modal-left" role="dialog" aria-modal="true" aria-labelledby="gameInfoTitle">
+                        <div class="game-info-header">
+                            <h2 id="gameInfoTitle">Game Info</h2>
+                            <button id="closeGameInfoBtn" class="modal-close-btn" type="button" aria-label="Close">✕</button>
+                        </div>
+                        <div id="gameInfoBody" class="game-info-body"></div>
+                    </div>
+                </div>
+
+                <div id="cardSettingsOverlay" class="game-info-overlay" style="display: none;">
+                    <div class="game-info-modal" role="dialog" aria-modal="true" aria-labelledby="cardSettingsTitle">
+                        <div class="game-info-header">
+                            <h2 id="cardSettingsTitle">Settings</h2>
+                            <button id="closeCardSettingsBtn" class="modal-close-btn" type="button" aria-label="Close">✕</button>
+                        </div>
+                        <div class="card-back-picker-section sound-setting-row" style="margin-top: 0; padding-top: 0; border-top: none;">
+                            <div class="card-back-picker-label">Audio</div>
+                            <button id="soundToggleBtn" class="sound-toggle-btn" type="button" role="switch" aria-checked="true" aria-label="Toggle Sound">On</button>
+                        </div>
+                        <div class="card-back-picker-section sound-setting-row" style="margin-top:8px; padding-top:0; border-top:none;">
+                            <div class="card-back-picker-label">Fullscreen</div>
+                            <button id="fullscreenToggleBtn" class="sound-toggle-btn" type="button">Fullscreen</button>
+                        </div>
+                        <div class="card-back-picker-section">
+                            <div class="card-back-picker-label">Card Themes</div>
+                            <div id="settingsCardBackPicker"></div>
+                        </div>
+                        <div class="card-back-picker-section" style="margin-top:8px; padding-top:0; border-top:none;">
+                            <div id="settingsCardFrontPicker"></div>
+                        </div>
+                        <button id="applyCardThemesBtn" class="settings-apply-button" type="button" style="display:block; margin:12px 0 0 auto; padding:7px 15px; font-size:13px; background:rgba(148,163,184,0.14); color:#d1d5db; border:1px solid rgba(148,163,184,0.42);">Apply Card Themes</button>
+                        <div id="sandboxSettingsSection" class="card-back-picker-section" style="display:none; align-items:center; gap:12px;">
+                            <div style="flex:1; min-width:0;">
+                                <div class="card-back-picker-label">Local Sandbox</div>
+                                <div id="sandboxSettingsStatus" style="margin-top:3px; color:#aebbb5; font-size:12px; line-height:1.4;">Off</div>
+                            </div>
+                            <button id="sandboxSettingsToggle" class="sound-toggle-btn" type="button" role="switch" aria-checked="false">Off</button>
+                        </div>
+                        <div style="margin-top:16px; padding-top:12px; border-top:1px solid rgba(255,255,255,0.14); color:#d6dfda; font-size:12px; line-height:1.7;">
+                            <div style="margin-bottom:5px; color:#f1c40f; font-size:11px; font-weight:800; letter-spacing:0.7px; text-transform:uppercase;">Credits &amp; Special Thanks</div>
+                            <div><strong style="color:#fff;">Developer:</strong> Jordan</div>
+                            <div><strong style="color:#fff;">UX Design:</strong> Hunter</div>
+                            <div><strong style="color:#fff;">Quality Control:</strong> Devin</div>
+                        </div>
+                        <button id="leaveGameBtn" type="button" style="display:block; width:100%; margin-top:16px; padding:10px 14px; background:#e74c3c; color:#511913; font-weight:bold; border:none; border-radius:6px; cursor:pointer;">Leave Game</button>
+                    </div>
+                </div>
         <!-- Lobby / Waiting Screen Box -->
         <div id="lobby-container" style="display:none; text-align:center; margin: auto; background: rgba(0,0,0,0.4); padding: 30px; border-radius: 12px; max-width: 500px; width: 100%; box-shadow: 0 8px 20px rgba(0,0,0,0.4);">
             <h2 style="color:#f1c40f; margin-top:0;">Game Lobby</h2>
@@ -1589,53 +1718,6 @@
                 <div class="seat-slot seat-bot-left" id="seat-bot-left"></div>
                 <div class="seat-slot seat-bot-right" id="seat-bot-right"></div>
 
-                <!-- CARD SETTINGS & GAME INFO BUTTONS -->
-                <button id="cardSettingsBtn" class="game-info-btn card-settings-btn" type="button" aria-label="Settings">⚙</button>
-                <button id="gameInfoBtn" class="game-info-btn game-info-btn-left" type="button" aria-label="Game Info & Scores">☰</button>
-
-                <div id="gameInfoOverlay" class="game-info-overlay" style="display: none;">
-                    <div class="game-info-modal game-info-modal-left" role="dialog" aria-modal="true" aria-labelledby="gameInfoTitle">
-                        <div class="game-info-header">
-                            <h2 id="gameInfoTitle">Game Info</h2>
-                            <button id="closeGameInfoBtn" class="modal-close-btn" type="button" aria-label="Close">✕</button>
-                        </div>
-                        <div id="gameInfoBody" class="game-info-body"></div>
-                    </div>
-                </div>
-
-                <div id="cardSettingsOverlay" class="game-info-overlay" style="display: none;">
-                    <div class="game-info-modal" role="dialog" aria-modal="true" aria-labelledby="cardSettingsTitle">
-                        <div class="game-info-header">
-                            <h2 id="cardSettingsTitle">Settings</h2>
-                            <button id="closeCardSettingsBtn" class="modal-close-btn" type="button" aria-label="Close">✕</button>
-                        </div>
-                        <div class="card-back-picker-section sound-setting-row" style="margin-top: 0; padding-top: 0; border-top: none;">
-                            <div class="card-back-picker-label">Audio</div>
-                            <button id="soundToggleBtn" class="sound-toggle-btn" type="button" role="switch" aria-checked="true" aria-label="Toggle Sound">On</button>
-                        </div>
-                        <div class="card-back-picker-section">
-                            <div class="card-back-picker-label">Card Themes</div>
-                            <div id="settingsCardBackPicker"></div>
-                        </div>
-                        <div class="card-back-picker-section" style="margin-top:8px; padding-top:0; border-top:none;">
-                            <div id="settingsCardFrontPicker"></div>
-                        </div>
-                        <button id="applyCardThemesBtn" class="settings-apply-button" type="button" style="display:block; margin:12px 0 0 auto; padding:7px 15px; font-size:13px; background:rgba(148,163,184,0.14); color:#d1d5db; border:1px solid rgba(148,163,184,0.42);">Apply Card Themes</button>
-                        <div id="sandboxSettingsSection" class="card-back-picker-section" style="display:none; align-items:center; gap:12px;">
-                            <div style="flex:1; min-width:0;">
-                                <div class="card-back-picker-label">Local Sandbox</div>
-                                <div id="sandboxSettingsStatus" style="margin-top:3px; color:#aebbb5; font-size:12px; line-height:1.4;">Off</div>
-                            </div>
-                            <button id="sandboxSettingsToggle" class="sound-toggle-btn" type="button" role="switch" aria-checked="false">Off</button>
-                        </div>
-                        <div style="margin-top:16px; padding-top:12px; border-top:1px solid rgba(255,255,255,0.14); color:#d6dfda; font-size:12px; line-height:1.7;">
-                            <div style="margin-bottom:5px; color:#f1c40f; font-size:11px; font-weight:800; letter-spacing:0.7px; text-transform:uppercase;">Credits &amp; Special Thanks</div>
-                            <div><strong style="color:#fff;">Developer:</strong> Jordan</div>
-                            <div><strong style="color:#fff;">UX Design:</strong> Hunter</div>
-                            <div><strong style="color:#fff;">Quality Control:</strong> Devin</div>
-                        </div>
-                    </div>
-                </div>
 
                 <!-- Center Focal Point: Felt Round Title + Unboxed Piles + Turn Pill -->
                 <div class="center-core">
